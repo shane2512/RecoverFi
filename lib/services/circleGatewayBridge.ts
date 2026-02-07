@@ -475,7 +475,7 @@ export async function bridgeViaGateway(params: GatewayBridgeParams): Promise<{
     
     const walletResponse = await circleClient.getWallet({ id: circleWalletId });
     const walletAddress = walletResponse.data?.wallet?.address;
-    const accountType = walletResponse.data?.wallet?.accountType;
+    const accountType = (walletResponse.data?.wallet as any)?.accountType;
 
     if (!walletAddress) {
       throw new Error('Could not get wallet address');
@@ -527,8 +527,8 @@ export async function bridgeViaGateway(params: GatewayBridgeParams): Promise<{
         depositTxHash,
         mintTxHash: '',
         estimatedTime: 'Manual mint via Circle Console',
-        burnIntent: null,
-        signature: null,
+        burnIntent: undefined,
+        signature: undefined,
       };
     }
 
@@ -556,8 +556,8 @@ export async function bridgeViaGateway(params: GatewayBridgeParams): Promise<{
         depositTxHash,
         mintTxHash: '',
         estimatedTime: '<500ms (manual mint required)',
-        burnIntent: null,
-        signature: null,
+        burnIntent: undefined,
+        signature: undefined,
       };
     }
 

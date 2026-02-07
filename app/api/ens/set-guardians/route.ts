@@ -3,7 +3,7 @@ import { setGuardianConfig } from '@/lib/services/ensRecoveryService';
 
 export async function POST(request: NextRequest) {
   try {
-    const { ensName, guardians, threshold, walletAddress } = await request.json();
+    const { ensName, guardians, threshold, walletAddress, circleWalletId } = await request.json();
     
     if (!ensName || !guardians || !threshold || !walletAddress) {
       return NextResponse.json(
@@ -25,7 +25,8 @@ export async function POST(request: NextRequest) {
       guardians,
       threshold,
       walletAddress,
-      privateKey
+      privateKey,
+      circleWalletId
     );
     
     return NextResponse.json(result);

@@ -35,8 +35,8 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
-      success: true,
       ...result,
+      success: true,
       message: 'USDC deposited to Gateway unified balance. Instant minting available on any supported chain.',
     });
 

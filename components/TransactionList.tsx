@@ -31,8 +31,15 @@ export function TransactionList({ walletId, walletAddress }: TransactionListProp
     try {
       const response = await axios.get(`/api/wallet/transactions?walletId=${walletId}`);
       setTransactions(response.data.transactions || []);
+      
+      // Log warning if there was an issue fetching transactions
+      if (response.data.warning) {
+        console.warn('Transaction fetch warning:', response.data.warning);
+      }
     } catch (error) {
       console.error('Failed to fetch transactions:', error);
+      // Don't throw, just log - allows UI to continue working
+      setTransactions([]);
     } finally {
       setIsLoading(false);
     }

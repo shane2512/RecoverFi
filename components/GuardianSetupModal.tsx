@@ -13,6 +13,7 @@ interface GuardianSetupModalProps {
   onClose: () => void;
   currentENSName?: string;
   currentWalletAddress?: string;
+  circleWalletId?: string;
   onSuccess?: () => void;
 }
 
@@ -21,6 +22,7 @@ export default function GuardianSetupModal({
   onClose,
   currentENSName,
   currentWalletAddress,
+  circleWalletId,
   onSuccess
 }: GuardianSetupModalProps) {
   const [guardians, setGuardians] = useState<string[]>(['']);
@@ -105,7 +107,8 @@ export default function GuardianSetupModal({
           ensName,
           guardians: validGuardians,
           threshold,
-          walletAddress: currentWalletAddress
+          walletAddress: currentWalletAddress,
+          circleWalletId: circleWalletId
         })
       });
       

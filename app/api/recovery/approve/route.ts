@@ -38,6 +38,13 @@ export async function POST(req: NextRequest) {
     const body: ApproveRecoveryRequest = await req.json();
     const { namehash, recoveryId, guardianAddress, signature } = body;
 
+    console.log('[Recovery Approve] Request received:', {
+      namehash,
+      recoveryId,
+      guardianAddress,
+      hasSignature: !!signature
+    });
+
     // Validate inputs
     if (!guardianAddress) {
       return NextResponse.json(
@@ -66,11 +73,15 @@ export async function POST(req: NextRequest) {
     // Look up namehash if recovery Id is provided
     let lookupNamehash = namehash;
     if (!lookupNamehash && recoveryId) {
+      console.log('[Recovery Approve] Looking up recovery by ID:', recoveryId);
       // Find the recovery by ID in in-memory storage
-      const recovery = await executor.findRecoveryByNamehash(recoveryId);
+      const recovery = await executor.findRecoveryByRequestId(recoveryId);
+      console.log('[Recovery Approve] Found recovery:', recovery ? 'YES' : 'NO');
       if (recovery) {
-        lookupNamehash = recovery.namehash;
+        lookupNamehash = recovery.namehash || recovery.ensNode;
+        console.log('[Recovery Approve] Using namehash:', lookupNamehash);
       } else {
+        console.error('[Recovery Approve] Recovery not found for ID:', recoveryId);
         return NextResponse.json(
           { success: false, error: 'Recovery request not found' },
           { status: 404 }
@@ -85,31 +96,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get current recovery status
-    const currentStatus: any = await executor.getExecutionStatus(lookupNamehash);
-
-    if (!currentStatus) {
-      return NextResponse.json(
-        { success: false, error: 'Recovery request not found' },
-        { status: 404 }
-      );
-    }
-
-    // Verify guardian is authorized
+    // Get the recovery request directly
+    console.log('[Recovery Approve] Finding recovery by namehash:', lookupNamehash);
     const recovery = await executor.findRecoveryByNamehash(lookupNamehash);
+    console.log('[Recovery Approve] Recovery found:', recovery ? 'YES' : 'NO');
     
     if (!recovery) {
+      console.error('[Recovery Approve] Recovery not found in store');
       return NextResponse.json(
         { success: false, error: 'Recovery request not found' },
         { status: 404 }
       );
     }
 
+    console.log('[Recovery Approve] Recovery details:', {
+      id: recovery.id,
+      status: recovery.status,
+      guardians: recovery.guardians,
+      approvals: recovery.approvals?.length || 0,
+      threshold: recovery.threshold
+    });
+
+    // Verify guardian is authorized
     const isGuardian = recovery.guardians.some(
       (g: string) => g.toLowerCase() === guardianAddress.toLowerCase()
     );
 
     if (!isGuardian) {
+      console.error('[Recovery Approve] Not an authorized guardian:', guardianAddress);
       return NextResponse.json(
         { success: false, error: 'Address is not an authorized guardian' },
         { status: 403 }

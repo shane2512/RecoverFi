@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    console.log('[Transactions API] Fetching transactions for wallet:', walletId);
+
     const client = initiateDeveloperControlledWalletsClient({
       apiKey,
       entitySecret,
@@ -33,15 +35,20 @@ export async function GET(request: NextRequest) {
       walletIds: [walletId],
       pageSize: 20,
     });
+    
+    console.log('[Transactions API] Found', transactions.data?.transactions?.length || 0, 'transactions');
 
     return NextResponse.json({
       transactions: transactions.data?.transactions || [],
     });
   } catch (error: any) {
-    console.error('Error fetching transactions:', error);
-    return NextResponse.json(
-      { error: error.message || 'Failed to fetch transactions' },
-      { status: 500 }
-    );
+    console.error('[Transactions API] Error:', error.message);
+    console.error('[Transactions API] Error details:', error.response?.data || error);
+    
+    // Return empty transactions instead of error to prevent UI blocking
+    return NextResponse.json({
+      transactions: [],
+      warning: error.message || 'Failed to fetch transactions'
+    });
   }
 }

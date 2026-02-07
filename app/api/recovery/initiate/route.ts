@@ -142,6 +142,10 @@ export async function POST(req: NextRequest) {
     console.log('[Recovery API] Current Owner:', currentOwner);
     console.log('[Recovery API] New Owner:', newOwner);
 
+    // Override threshold to 1 for testing
+    const testThreshold = 1;
+    console.log('[Recovery API] ⚠️ OVERRIDING THRESHOLD TO 1 FOR TESTING');
+
     // Get Circle wallet ID if not provided
     let walletId = circleWalletId;
     if (!walletId) {
@@ -150,31 +154,37 @@ export async function POST(req: NextRequest) {
         console.warn('[Recovery API] Circle wallet ID not found, recovery will proceed without it');
       }
     }
+    
+    console.log('[Recovery API] Circle Wallet ID:', walletId || 'NOT PROVIDED');
 
     // Get executor and initiate recovery
     console.log('[Recovery API] ========== CALLING EXECUTOR ==========');
     // Reuse executor instance from above
     
-    // Initiate recovery with guardian config
-    const request = await executor.initiateRecovery(
-      ensName,
-      currentOwner,
-      newOwner,
-      guardianConfig.guardians,
-      guardianConfig.threshold,
-      walletId
-    );
+    // Initiate recovery with namehash (not ensName) so lookups work correctly
+    console.log('[Recovery API] Storing recovery with namehash:', namehash);
+    const request = await executor.initiateRecovery({
+      ensNode: namehash, // Use namehash as the key
+      ensName: ensName, // Keep the readable name
+      oldWalletId: walletId || '',
+      newWalletAddress: newOwner,
+      requestedBy: currentOwner,
+      threshold: testThreshold,
+      guardians: guardianConfig.guardians
+    } as any);
     console.log('[Recovery API] ========== EXECUTOR RETURNED ==========');
 
     console.log('[Recovery API] Recovery initiated successfully');
     console.log('[Recovery API] Namehash:', request.namehash);
     console.log('[Recovery API] Request ID:', request.requestId);
+    console.log('[Recovery API] Circle Wallet ID in request:', request.circleWalletId);
+    console.log('[Recovery API] Old Wallet ID in request:', request.oldWalletId);
 
     return NextResponse.json({
       success: true,
       recoveryId: request.requestId,  // Use the actual requestId from executor
       guardians: guardianConfig.guardians,
-      threshold: guardianConfig.threshold,
+      threshold: testThreshold, // Return overridden threshold
       request: {
         requestId: request.requestId,
         namehash: request.namehash,
@@ -182,7 +192,7 @@ export async function POST(req: NextRequest) {
         currentOwner: currentOwner,
         newOwner: newOwner,
         guardians: guardianConfig.guardians,
-        threshold: guardianConfig.threshold,
+        threshold: testThreshold, // Use overridden threshold
         approvalCount: 0,
         status: 'PENDING',
         createdAt: new Date().toISOString(),

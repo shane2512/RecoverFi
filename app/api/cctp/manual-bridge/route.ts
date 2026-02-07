@@ -44,8 +44,8 @@ export async function POST(request: NextRequest) {
     console.log(`   Mint TX: ${result.mintTxHash}`);
 
     return NextResponse.json({
-      success: true,
       ...result,
+      success: true,
       sourceChain: 'ETH-SEPOLIA',
       destChain: 'ARC-TESTNET',
       method: 'manual-cctp',

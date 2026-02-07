@@ -206,7 +206,8 @@ export async function setGuardianConfig(
   guardians: string[],
   threshold: number,
   walletAddress: string,
-  signerPrivateKey: string
+  signerPrivateKey: string,
+  circleWalletId?: string
 ): Promise<{
   success: boolean;
   txHashes: string[];
@@ -241,6 +242,11 @@ export async function setGuardianConfig(
     [GUARDIAN_KEYS.EXECUTION_LAYER]: 'arc-gateway',
     [GUARDIAN_KEYS.RECOVERY_VERSION]: 'v2'
   };
+  
+  // Add Circle wallet ID if provided
+  if (circleWalletId) {
+    records['circleWalletId'] = circleWalletId;
+  }
   
   // Add guardians (clear unused slots)
   for (let i = 1; i <= 5; i++) {

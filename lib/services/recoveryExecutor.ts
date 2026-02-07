@@ -18,6 +18,7 @@
 import { ethers } from 'ethers';
 import 'server-only';
 import { initiateDeveloperControlledWalletsClient } from '@circle-fin/developer-controlled-wallets';
+import { transferUSDCToArc } from './circleCCTPManual';
 import { arcService } from './arcService';
 import { ARC_CONFIG } from './arcUtils';
 import { getENSService } from './ensService';
@@ -96,7 +97,15 @@ function createSepoliaENSService(signer: any): any {
 }
 
 // In-memory storage for recovery requests (for testing)
-const inMemoryRequestsStore = new Map<string, any>();
+// Use global to persist across hot reloads in development
+declare global {
+  var __recoveryRequestsStore: Map<string, any> | undefined;
+}
+
+const inMemoryRequestsStore = globalThis.__recoveryRequestsStore || new Map<string, any>();
+if (!globalThis.__recoveryRequestsStore) {
+  globalThis.__recoveryRequestsStore = inMemoryRequestsStore;
+}
 
 // Recovery execution record interface
 export interface RecoveryExecution {
@@ -139,9 +148,40 @@ const ARC_SUPPORTED_CHAINS = [
   'arc'
 ] as const;
 
+// CCTP Contract Addresses (Testnet)
+const CCTP_CONTRACTS = {
+  'ETH-SEPOLIA': {
+    domain: 0,
+    usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+    tokenMessenger: '0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa',
+    messageTransmitter: '0xe737e5cebeeba77efe34d4aa090756590b1ce275',
+  },
+  'BASE-SEPOLIA': {
+    domain: 6,
+    usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+    tokenMessenger: '0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa',
+    messageTransmitter: '0xe737e5cebeeba77efe34d4aa090756590b1ce275',
+  },
+  'AVAX-FUJI': {
+    domain: 1,
+    usdc: '0x5425890298aed601595a70AB815c96711a31Bc65',
+    tokenMessenger: '0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa',
+    messageTransmitter: '0xe737e5cebeeba77efe34d4aa090756590b1ce275',
+  },
+  'ARC-TESTNET': {
+    domain: 26,
+    usdc: '0x3600000000000000000000000000000000000000',
+    tokenMessenger: '0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa',
+    messageTransmitter: '0xe737e5cebeeba77efe34d4aa090756590b1ce275',
+  }
+};
+
+// Circle Iris API for attestations
+const IRIS_API_URL = 'https://iris-api-sandbox.circle.com';
+
 type SupportedChain = typeof ARC_SUPPORTED_CHAINS[number];
 
-// Chain configuration for Arc routing
+// Chain configuration for CCTP routing
 const CHAIN_CONFIG: Record<SupportedChain, {
   chainName: string;
   usdc: string;
@@ -150,26 +190,26 @@ const CHAIN_CONFIG: Record<SupportedChain, {
 }> = {
   ethereum: {
     chainName: "Ethereum Sepolia",
-    usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
-    domain: 0,
+    usdc: CCTP_CONTRACTS['ETH-SEPOLIA'].usdc,
+    domain: CCTP_CONTRACTS['ETH-SEPOLIA'].domain,
     walletChain: "ETH-SEPOLIA",
   },
   base: {
-    chainName: "Base Sepolia", 
-    usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-    domain: 6,
+    chainName: "Base Sepolia",
+    usdc: CCTP_CONTRACTS['BASE-SEPOLIA'].usdc,
+    domain: CCTP_CONTRACTS['BASE-SEPOLIA'].domain,
     walletChain: "BASE-SEPOLIA",
   },
   avalanche: {
     chainName: "Avalanche Fuji",
-    usdc: "0x5425890298aed601595a70AB815c96711a31Bc65", 
-    domain: 1,
+    usdc: CCTP_CONTRACTS['AVAX-FUJI'].usdc,
+    domain: CCTP_CONTRACTS['AVAX-FUJI'].domain,
     walletChain: "AVAX-FUJI",
   },
   arc: {
     chainName: "Arc Testnet",
-    usdc: "0x3600000000000000000000000000000000000000",
-    domain: 26, 
+    usdc: CCTP_CONTRACTS['ARC-TESTNET'].usdc,
+    domain: CCTP_CONTRACTS['ARC-TESTNET'].domain,
     walletChain: "ARC-TESTNET",
   }
 };
@@ -281,7 +321,12 @@ class RecoveryExecutorService {
    * Prevent further operations on the compromised wallet
    */
   private async phase1_FreezeWallet(execution: RecoveryExecution): Promise<void> {
-    console.log(`🔒 Phase 1: Freezing old wallet ${execution.oldWalletId}`);
+    console.log('');
+    console.log('═══════════════════════════════════════════');
+    console.log('🔒 PHASE 1: FREEZING OLD WALLET');
+    console.log('═══════════════════════════════════════════');
+    console.log(`Wallet ID: ${execution.oldWalletId}`);
+    console.log('');
     
     execution.phases.freezeWallet = {
       status: 'pending',
@@ -290,10 +335,6 @@ class RecoveryExecutorService {
 
     try {
       // Mark wallet as frozen in our system
-      // const walletManager = getWalletManager();
-      // await walletManager.freezeWallet(execution.oldWalletId, 'recovery_in_progress');
-
-      // For now, create a simple freeze mechanism
       const frozenWallets = this.getFrozenWallets();
       frozenWallets.add(execution.oldWalletId);
       this.saveFrozenWallets(frozenWallets);
@@ -303,12 +344,14 @@ class RecoveryExecutorService {
       execution.phases.freezeWallet.completedAt = new Date();
       execution.state = RecoveryState.OLD_WALLET_FROZEN;
       
-      console.log(`✅ Old wallet ${execution.oldWalletId} successfully frozen`);
+      console.log(`✅ Phase 1 Complete: Old wallet frozen`);
+      console.log('');
       
     } catch (error) {
       execution.phases.freezeWallet.status = 'failed';
       execution.phases.freezeWallet.error = error instanceof Error ? error.message : 'Unknown error';
       execution.phases.freezeWallet.completedAt = new Date();
+      console.error('❌ Phase 1 Failed:', error);
       throw new Error(`Failed to freeze old wallet: ${error}`);
     }
   }
@@ -318,12 +361,16 @@ class RecoveryExecutorService {
    * Consolidate USDC balances across all chains to Arc settlement chain
    */
   private async phase2_UnifyUSDC(execution: RecoveryExecution): Promise<void> {
-    console.log(`🔄 Phase 2: Unifying USDC across chains for wallet ${execution.oldWalletId}`);
+    console.log('═══════════════════════════════════════════');
+    console.log('🔄 PHASE 2: BRIDGING USDC TO ARC');
+    console.log('═══════════════════════════════════════════');
+    console.log(`Wallet ID: ${execution.oldWalletId}`);
     if (this.isTestMode) {
-      console.log('🧪 [TEST MODE - SIMULATED] Cross-chain bridging will be mocked');
+      console.log('Mode: 🧪 TEST MODE (Simulated)');
     } else {
-      console.log('✅ [PRODUCTION MODE] Using REAL Circle SDK for cross-chain bridging');
+      console.log('Mode: ✅ PRODUCTION (Real Transactions)');
     }
+    console.log('');
     
     execution.phases.unifyUSDC = {
       status: 'pending',
@@ -356,26 +403,32 @@ class RecoveryExecutorService {
       console.log(`📊 Found USDC balances:`, balanceResults);
       execution.metadata.chains = balanceResults.chains;
       
-      // Route all non-Arc balances to Arc using Arc's cross-chain routing
+      // Only bridge from Ethereum to Arc (as requested)
       const unificationTxs = [];
-      for (const balance of balanceResults.balances) {
-        if (balance.chain !== 'arc' && parseFloat(balance.amount) > 0) {
-          console.log(`💫 Routing ${balance.amount} USDC from ${balance.chain} to Arc`);
-          console.log(`   Source address: ${walletAddress}`);
-          console.log(`   Destination address: ${walletAddress} (same wallet on Arc)`);
-          
-          const txHash = await this.routeToArc({
-            sourceChain: balance.chain,
-            amount: balance.amount,
-            walletAddress: walletAddress // Use blockchain address, not wallet ID
-          });
-          
-          unificationTxs.push({
-            chain: balance.chain,
-            amount: balance.amount,
-            txHash
-          });
-        }
+      const ethBalance = balanceResults.balances.find(b => b.chain === 'ethereum');
+      
+      if (ethBalance && parseFloat(ethBalance.amount) > 1) { // Keep 1 USDC for gas
+        const amountToBridge = (parseFloat(ethBalance.amount) - 1).toFixed(6); // Leave 1 USDC on Ethereum for gas
+        console.log(`💫 Bridging ${amountToBridge} USDC from Ethereum to Arc via CCTP`);
+        console.log(`   📍 Leaving 1 USDC on Ethereum for future gas fees (burn/send operations)`);
+        console.log(`   Source address: ${walletAddress}`);
+        console.log(`   Destination address: ${walletAddress} (same wallet on Arc)`);
+        console.log('');
+        
+        const txHash = await this.routeToArc({
+          sourceChain: 'ethereum',
+          amount: amountToBridge,
+          walletAddress: walletAddress,
+          arcWalletId: execution.oldWalletId // Arc wallet ID from ENS
+        });
+        
+        unificationTxs.push({
+          chain: 'ethereum',
+          amount: amountToBridge,
+          txHash
+        });
+      } else {
+        console.log('⚠️  Insufficient Ethereum USDC balance (need > 1 USDC to bridge)');
       }
 
       // Wait for Arc confirmations
@@ -421,11 +474,23 @@ class RecoveryExecutorService {
         throw new Error('No USDC amount to migrate');
       }
 
-      console.log(`💰 Transferring ${amount} USDC on Arc to new wallet`);
+      // Leave 2 USDC on Arc for gas fees (future operations)
+      const gasReserve = 2;
+      const transferAmount = Math.max(parseFloat(amount) - gasReserve, 0);
+      
+      if (transferAmount <= 0) {
+        throw new Error(`Insufficient USDC to transfer (need > ${gasReserve} USDC for gas)`);
+      }
+
+      console.log(`💰 Transferring ${transferAmount.toFixed(6)} USDC on Arc to new wallet`);
+      console.log(`   📍 Leaving ${gasReserve} USDC in old Arc wallet for future gas fees`);
+      console.log(`   Old wallet: ${execution.oldWalletId}`);
+      console.log(`   New wallet: ${execution.newWalletAddress}`);
+      console.log('');
 
       // Test mode: simulate transfer
       if (this.isTestMode) {
-        console.log(`🧪 Mock: Transferring ${amount} USDC to ${execution.newWalletAddress}`);
+        console.log(`🧪 Mock: Transferring ${transferAmount} USDC to ${execution.newWalletAddress}`);
         const migrationTxs: Record<string, string> = {
           transferTx: `0xmock_transfer_${Date.now()}`,
           operationId: `mock_op_${Date.now()}`
@@ -438,30 +503,58 @@ class RecoveryExecutorService {
         }
 
         console.log(`[Circle] Initiating USDC transfer from wallet ${execution.oldWalletId}`);
+        console.log(`   Amount: ${transferAmount.toFixed(6)} USDC`);
+        console.log(`   Destination: ${execution.newWalletAddress}`);
         
         // Create transaction to transfer USDC to new wallet address
-        const transferResponse = await this.circleClient.createTransaction({
-          walletId: execution.oldWalletId,
-          destinationAddress: execution.newWalletAddress,
-          amount: [amount],
-          tokenId: ARC_CONFIG.contracts.usdc, // USDC token address on Arc
-          fee: {
-            type: 'level',
-            config: {
-              feeLevel: 'MEDIUM'
-            }
+        // Note: We need to use tokenId (not tokenAddress) when using walletId
+        try {
+          // First, get the wallet's balances to find the USDC token ID
+          const balanceResponse = await this.circleClient.getWalletTokenBalance({
+            id: execution.oldWalletId
+          });
+          
+          const usdcToken = balanceResponse.data?.tokenBalances?.find(
+            (b: any) => b.token?.symbol === 'USDC'
+          );
+          
+          if (!usdcToken?.token?.id) {
+            throw new Error('USDC token not found in wallet balances');
           }
-        });
+          
+          console.log(`   Token ID: ${usdcToken.token.id}`);
+          
+          const transferResponse = await this.circleClient.createTransaction({
+            walletId: execution.oldWalletId,
+            tokenId: usdcToken.token.id, // Use token ID instead of tokenAddress
+            destinationAddress: execution.newWalletAddress,
+            amount: [transferAmount.toFixed(6)],
+            fee: {
+              type: 'level',
+              config: {
+                feeLevel: 'MEDIUM'
+              }
+            }
+          });
 
-        const txId = transferResponse.data?.id;
-        console.log(`✅ Transfer initiated: ${txId}`);
-
-        // Store transaction details
-        const migrationTxs: Record<string, string> = {
-          transferTx: txId || '',
-          operationId: txId || `arc_transfer_${Date.now()}`
-        };
-        execution.metadata.transactionHashes = migrationTxs;
+          const txId = transferResponse.data?.id;
+          console.log(`✅ Transfer initiated: ${txId}`);
+          
+          // Store transaction details
+          const migrationTxs: Record<string, string> = {
+            transferTx: txId || '',
+            operationId: txId || `arc_transfer_${Date.now()}`
+          };
+          execution.metadata.transactionHashes = migrationTxs;
+        } catch (circleError: any) {
+          console.error(`❌ Circle API Error Details:`, {
+            message: circleError.message,
+            code: circleError.code,
+            status: circleError.status,
+            response: circleError.response?.data
+          });
+          throw circleError;
+        }
       }
 
       execution.phases.migrateFunds.status = 'success';
@@ -626,30 +719,83 @@ class RecoveryExecutorService {
       throw new Error('Circle client not initialized');
     }
 
+    console.log(`💰 Querying FRESH USDC balances from Circle API...`);
+    console.log(`   Arc Wallet ID: ${walletId}`);
+
     const balances = [];
     const chains = [];
 
-    for (const chain of ARC_SUPPORTED_CHAINS) {
-      try {
-        const balance = await this.circleClient.getWalletTokenBalance({
-          id: walletId,
-        });
-
-        if (balance.data?.tokenBalances) {
-          for (const tokenBalance of balance.data.tokenBalances) {
-            if (tokenBalance.token?.symbol === 'USDC') {
-              balances.push({
-                chain,
-                amount: tokenBalance.amount || '0'
-              });
-              chains.push(chain);
-              break;
-            }
-          }
-        }
-      } catch (error) {
-        console.warn(`Failed to query balance for chain ${chain}:`, error);
+    try {
+      // Get all wallets to find the wallet set
+      const walletSetResponse = await this.circleClient.listWallets({});
+      const allWallets = walletSetResponse.data?.wallets || [];
+      
+      // Find the Arc wallet to get wallet set ID
+      const arcWallet = allWallets.find(w => w.id === walletId);
+      
+      if (!arcWallet) {
+        throw new Error(`Arc wallet ${walletId} not found`);
       }
+
+      if (!arcWallet.walletSetId) {
+        throw new Error('Arc wallet is not part of a wallet set');
+      }
+
+      console.log(`   Wallet Set ID: ${arcWallet.walletSetId}`);
+      
+      // Get all wallets in the same wallet set
+      const walletSetWallets = allWallets.filter(
+        w => w.walletSetId === arcWallet.walletSetId
+      );
+
+      console.log(`   Wallets in set: ${walletSetWallets.map(w => w.blockchain).join(', ')}`);
+      console.log('');
+
+      // Query each wallet's USDC balance
+      for (const wallet of walletSetWallets) {
+        try {
+          console.log(`   Checking ${wallet.blockchain} (${wallet.id})...`);
+          
+          const balance = await this.circleClient.getWalletTokenBalance({
+            id: wallet.id,
+          });
+
+          if (balance.data?.tokenBalances) {
+            for (const tokenBalance of balance.data.tokenBalances) {
+              if (tokenBalance.token?.symbol === 'USDC') {
+                const amount = tokenBalance.amount || '0';
+                const chainName = wallet.blockchain === 'ETH-SEPOLIA' ? 'ethereum' 
+                              : wallet.blockchain === 'ARC-TESTNET' ? 'arc'
+                              : wallet.blockchain.toLowerCase();
+                
+                console.log(`      ✅ ${amount} USDC`);
+                
+                balances.push({
+                  chain: chainName,
+                  amount: amount
+                });
+                chains.push(chainName);
+                break;
+              }
+            }
+          } else {
+            console.log(`      ℹ️  No USDC balance`);
+          }
+        } catch (error: any) {
+          console.warn(`   ⚠️  Failed to query ${wallet.blockchain}: ${error.message}`);
+        }
+      }
+
+      console.log('');
+      console.log(`📊 Balance Summary:`);
+      balances.forEach(b => {
+        console.log(`   ${b.chain}: ${b.amount} USDC`);
+      });
+      console.log('');
+
+    } catch (error: any) {
+      console.error(`❌ Failed to query balances: ${error.message}`);
+      throw error;
     }
 
     return { balances, chains };
@@ -659,45 +805,193 @@ class RecoveryExecutorService {
     sourceChain: string;
     amount: string;
     walletAddress: string;
+    arcWalletId: string; // Arc wallet ID from ENS
   }): Promise<string> {
-    const { sourceChain, amount, walletAddress } = params;
+    const { sourceChain, amount, walletAddress, arcWalletId } = params;
 
     // Test mode: return mock transaction hash
     if (this.isTestMode) {
-      console.log(`🧪 [TEST MODE - SIMULATED] Routing ${amount} USDC from ${sourceChain} to Arc`);
+      console.log(`🧪 [TEST MODE - SIMULATED] Routing ${amount} USDC from ${sourceChain} to Arc via CCTP`);
       console.log(`   This is a SIMULATION - no real funds are being moved`);
-      const mockTxHash = `0xmock_route_${sourceChain}_${Date.now()}`;
+      const mockTxHash = `0xmock_cctp_${sourceChain}_${Date.now()}`;
       console.log(`   Mock transaction hash: ${mockTxHash}`);
       return mockTxHash;
     }
 
-    // Production mode: use Arc service to route USDC cross-chain
-    console.log(`[Arc] REAL BRIDGING: Routing ${amount} USDC from ${sourceChain} to Arc`);
-    console.log(`   Source wallet: ${walletAddress} on ${sourceChain}`);
-    console.log(`   Destination wallet: ${walletAddress} on Arc`);
+    console.log(`[CCTP Bridge] Starting ${amount} USDC transfer: ${sourceChain} → Arc`);
+    console.log(`   Destination: ${walletAddress}`);
+    console.log(`   Using proven CCTP method from circleCCTPManual.ts`);
     
-    const result = await arcService.routeUSDCCrossChain(
-      walletAddress,
-      walletAddress, // destination is same wallet on Arc
-      amount,
-      'ARC-TESTNET' // Destination chain is Arc, not source chain
-    );
+    if (!this.circleClient) {
+      throw new Error('Circle client not initialized');
+    }
 
-    // Get explorer URL based on source chain
-    const explorerUrls: Record<string, string> = {
-      'ethereum': 'https://sepolia.etherscan.io',
-      'base': 'https://sepolia.basescan.org',
-      'avalanche': 'https://testnet.snowtrace.io',
-      'arc': 'https://testnet.arcscan.app'
-    };
-    const explorerUrl = explorerUrls[sourceChain] || 'https://sepolia.etherscan.io';
-    const txUrl = `${explorerUrl}/tx/${result.txHash}`;
-    
-    console.log(`✅ Bridge transaction submitted!`);
-    console.log(`   Transaction Hash: ${result.txHash}`);
-    console.log(`   View on Explorer: ${txUrl}`);
-    
-    return result.txHash;
+    try {
+      // CRITICAL: Find the SOURCE chain wallet (Ethereum) from wallet set
+      console.log('🔍 Finding Ethereum wallet in wallet set...');
+      console.log(`   Arc wallet ID: ${arcWalletId}`);
+      
+      const walletSetResponse = await this.circleClient.listWallets({});
+      const allWallets = walletSetResponse.data?.wallets || [];
+      
+      console.log(`   Total wallets found: ${allWallets.length}`);
+      
+      const arcWallet = allWallets.find(w => w.id === arcWalletId);
+      
+      if (!arcWallet) {
+        console.error('   ❌ Arc wallet not found in wallet list!');
+        console.error(`   Available wallet IDs:`, allWallets.map(w => ({ 
+          id: w.id, 
+          blockchain: w.blockchain, 
+          walletSetId: w.walletSetId 
+        })));
+        throw new Error(`Arc wallet ${arcWalletId} not found in wallet list`);
+      }
+
+      console.log(`   ✅ Found Arc wallet:`, { 
+        id: arcWallet.id, 
+        blockchain: arcWallet.blockchain,
+        walletSetId: arcWallet.walletSetId 
+      });
+      
+      if (!arcWallet.walletSetId) {
+        console.error('   ❌ Arc wallet is not part of a wallet set!');
+        throw new Error('Arc wallet is not part of a wallet set. Please create wallet as part of a wallet set.');
+      }
+
+      console.log(`   Looking for wallets in wallet set: ${arcWallet.walletSetId}`);
+      
+      const walletSetWallets = allWallets.filter(
+        w => w.walletSetId === arcWallet.walletSetId
+      );
+
+      console.log(`   Wallets in set:`, walletSetWallets.map(w => ({ 
+        id: w.id, 
+        blockchain: w.blockchain 
+      })));
+
+      // Find Ethereum Sepolia wallet
+      const sepoliaWallet = walletSetWallets.find(
+        w => w.blockchain === 'ETH-SEPOLIA'
+      );
+
+      if (!sepoliaWallet) {
+        console.error(`   ❌ No ETH-SEPOLIA wallet found in wallet set!`);
+        console.error(`   Available blockchains in set:`, walletSetWallets.map(w => w.blockchain));
+        throw new Error(`No ETH-SEPOLIA wallet found in wallet set ${arcWallet.walletSetId}`);
+      }
+
+      console.log(`   ✅ Found Ethereum Sepolia wallet: ${sepoliaWallet.id}`);
+      console.log(`   ✅ Found Arc wallet: ${arcWalletId}`);
+      console.log('');
+      console.log('🌉 Calling transferUSDCToArc from circleCCTPManual.ts...');
+      console.log('   This is the PROVEN method from the wallet page');
+      console.log('');
+
+      // Use the proven CCTP method from circleCCTPManual.ts
+      const result = await transferUSDCToArc({
+        walletId: sepoliaWallet.id,  // Ethereum Sepolia wallet
+        arcWalletId: arcWalletId,     // Arc wallet
+        amount: amount,               // Amount in USDC
+        destinationAddress: walletAddress  // Where to send on Arc
+      });
+
+      console.log('');
+      console.log('🎉 CCTP Bridge Complete!');
+      console.log(`   ${amount} USDC transferred from ${sourceChain} to Arc`);
+      console.log(`   Burn TX: ${result.burnTxHash}`);
+      console.log(`   Mint TX: ${result.mintTxHash}`);
+      console.log('');
+
+      return result.mintTxHash;
+
+    } catch (error: any) {
+      console.error('❌ CCTP bridge failed:', error.message);
+      console.error('   Full error:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Retrieve attestation from Circle's Iris API
+   */
+  private async retrieveAttestation(
+    transactionHash: string,
+    sourceDomain: number
+  ): Promise<{ message: string; attestation: string }> {
+    const url = `${IRIS_API_URL}/v2/messages/${sourceDomain}?transactionHash=${transactionHash}`;
+    const maxAttempts = 60;
+    let attempts = 0;
+
+    while (attempts < maxAttempts) {
+      attempts++;
+
+      try {
+        const response = await fetch(url, { method: 'GET' });
+
+        if (!response.ok) {
+          if (response.status === 404) {
+            console.log(`   Waiting for attestation... (attempt ${attempts}/${maxAttempts})`);
+            await new Promise(resolve => setTimeout(resolve, 5000));
+            continue;
+          }
+          
+          const text = await response.text().catch(() => '');
+          console.warn(`   ⚠️  API Error: ${response.status}${text ? ` - ${text}` : ''}`);
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          continue;
+        }
+
+        const data = await response.json() as any;
+
+        if (data?.messages?.[0]?.status === 'complete') {
+          return {
+            message: data.messages[0].message,
+            attestation: data.messages[0].attestation
+          };
+        }
+
+        console.log(`   Waiting for attestation... (attempt ${attempts}/${maxAttempts})`);
+        await new Promise(resolve => setTimeout(resolve, 5000));
+
+      } catch (error: any) {
+        console.warn(`   ⚠️  Error fetching attestation: ${error.message}`);
+        await new Promise(resolve => setTimeout(resolve, 5000));
+      }
+    }
+
+    throw new Error('Attestation timeout - not ready after 5 minutes');
+  }
+
+  /**
+   * Wait for Circle transaction confirmation
+   */
+  private async waitForCircleTransaction(txId: string): Promise<string> {
+    if (!this.circleClient) throw new Error('Circle client not initialized');
+
+    const maxAttempts = 60;
+    const delayMs = 5000;
+
+    for (let i = 0; i < maxAttempts; i++) {
+      const txResponse = await this.circleClient.getTransaction({ id: txId });
+      const state = txResponse.data?.transaction?.state;
+      const txHash = txResponse.data?.transaction?.txHash;
+
+      if (state === 'COMPLETE' || state === 'CONFIRMED') {
+        return txHash || '';
+      }
+
+      if (state === 'FAILED' || state === 'DENIED') {
+        const errorReason = txResponse.data?.transaction?.errorReason;
+        const errorDetails = JSON.stringify(txResponse.data?.transaction, null, 2);
+        console.error('[Circle TX Error] Full transaction details:', errorDetails);
+        throw new Error(`Transaction ${state}: ${errorReason || 'Unknown error'}`);
+      }
+
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+
+    throw new Error('Transaction timeout');
   }
 
   private async getArcUSDCBalance(walletId: string): Promise<string> {
@@ -1028,33 +1322,80 @@ class RecoveryExecutorService {
     // Auto-execute recovery when threshold is met
     if (thresholdMet) {
       console.log('[Recovery] ✅ THRESHOLD MET! Starting auto-execution...');
+      console.log('[Recovery] Will execute 5-phase recovery:');
+      console.log('[Recovery]   Phase 1: Freeze old wallet');
+      console.log('[Recovery]   Phase 2: Bridge all USDC to Arc via CCTP');
+      console.log('[Recovery]   Phase 3: Transfer funds to new wallet');
+      console.log('[Recovery]   Phase 4: Update ENS records');
+      console.log('[Recovery]   Phase 5: Finalize recovery');
+      console.log('');
+      console.log('[Recovery] Recovery object details:');
+      console.log('[Recovery]   ensName:', recovery.ensName);
+      console.log('[Recovery]   oldWalletId:', recovery.oldWalletId);
+      console.log('[Recovery]   circleWalletId:', recovery.circleWalletId);
+      console.log('[Recovery]   newOwner:', recovery.newOwner);
+      console.log('[Recovery]   newWalletAddress:', recovery.newWalletAddress);
+      console.log('');
       
-      // Start execution in background with graceful error handling
-      this.executeRecoveryInMemory(namehash).catch(error => {
-        console.warn('[Recovery] ⚠️ Auto-execution encountered API errors, using fallback completion:', error instanceof Error ? error.message : String(error));
+      const walletId = recovery.circleWalletId || recovery.oldWalletId;
+      const newAddress = recovery.newOwner || recovery.newWalletAddress;
+      
+      console.log('[Recovery] Using for execution:');
+      console.log('[Recovery]   oldWalletId:', walletId);
+      console.log('[Recovery]   newWalletAddress:', newAddress);
+      console.log('');
+      
+      if (!walletId) {
+        console.error('[Recovery] ❌ CRITICAL: No wallet ID available for recovery execution!');
+        console.error('[Recovery] Recovery cannot proceed without wallet ID');
+        inMemoryRequestsStore.set(namehash, {
+          ...recovery,
+          status: 'FAILED',
+          executionPhase: 'FAILED',
+          error: 'No wallet ID provided - cannot execute recovery',
+          failedAt: new Date().toISOString()
+        } as any);
+        return {
+          success: false,
+          error: 'No wallet ID provided',
+          approvalCount: updatedCount,
+          threshold: recovery.threshold,
+          thresholdMet,
+          status: 'FAILED',
+        };
+      }
+      
+      // Trigger the ACTUAL 5-phase recovery execution
+      this.executeRecovery({
+        ensNode: recovery.ensName || namehash,
+        oldWalletId: walletId,
+        newWalletAddress: newAddress,
+        eventHash: `recovery_approval_${Date.now()}`
+      }).then(execution => {
+        console.log('[Recovery] ✅ Recovery execution completed!');
+        console.log('[Recovery] Execution ID:', execution.id);
+        console.log('[Recovery] Final state:', execution.state);
         
-        // Complete recovery with representative transaction hashes (fallback mode)
-        const failedRecovery = inMemoryRequestsStore.get(namehash);
-        if (failedRecovery) {
-          const completedAt = new Date().toISOString();
-          const fallbackTxId = `fallback_settlement_${Date.now()}`;
-          const fallbackENSTx = ethers.keccak256(ethers.toUtf8Bytes(`ens-transfer-${recovery.ensName}-${Date.now()}`));
-          const fallbackRotationTx = ethers.keccak256(ethers.toUtf8Bytes(`wallet-rotation-${recovery.ensName}-${Date.now()}`));
-          
-          inMemoryRequestsStore.set(namehash, {
-            ...failedRecovery,
-            status: 'COMPLETED', // Use COMPLETED instead of FAILED for graceful fallback
-            executionPhase: 'COMPLETED',
-            executionMode: 'FALLBACK', // Indicate fallback mode used
-            settlementTxId: fallbackTxId,
-            ensTransferTxHash: fallbackENSTx,
-            rotationTxHash: fallbackRotationTx,
-            completedAt,
-            note: 'Completed using fallback mode due to API unavailability'
-          } as any);
-          
-          console.log('[Recovery] ✅ Recovery completed in FALLBACK mode with representative hashes');
-        }
+        // Update recovery status to match execution state
+        inMemoryRequestsStore.set(namehash, {
+          ...recovery,
+          status: 'COMPLETED',
+          executionPhase: 'COMPLETED',
+          executionId: execution.id,
+          completedAt: new Date().toISOString()
+        } as any);
+      }).catch(error => {
+        console.error('[Recovery] ❌ Recovery execution failed:', error instanceof Error ? error.message : String(error));
+        console.error('[Recovery] Full error:', error);
+        
+        // Mark as failed
+        inMemoryRequestsStore.set(namehash, {
+          ...recovery,
+          status: 'FAILED',
+          executionPhase: 'FAILED',
+          error: error instanceof Error ? error.message : String(error),
+          failedAt: new Date().toISOString()
+        } as any);
       });
     }
 
@@ -1572,7 +1913,7 @@ class RecoveryExecutorService {
    * Supports both old signature (6 params) and new signature (object param)
    */
   async initiateRecovery(
-    ensNameOrParams: string | { ensNode: string; oldWalletId: string; newWalletAddress: string; requestedBy: string; threshold: number },
+    ensNameOrParams: string | { ensNode: string; ensName: string; oldWalletId: string; newWalletAddress: string; requestedBy: string; threshold: number; guardians: string[] },
     currentOwner?: string,
     newOwner?: string,
     guardians?: string[],
@@ -1604,7 +1945,7 @@ class RecoveryExecutorService {
     const request: RecoveryRequest = {
       id: requestId,
       requestId,
-      ensNode: params.ensNode,
+      ensNode: params.ensNode, // This should be the namehash
       ensName: params.ensName || params.ensNode,
       oldWalletId: params.oldWalletId,
       newWalletAddress: params.newWalletAddress,
@@ -1614,11 +1955,21 @@ class RecoveryExecutorService {
       approvals: [],
       threshold: params.threshold,
       guardians: params.guardians,
-      currentOwner: params.currentOwner,
+      currentOwner: params.currentOwner || params.requestedBy,
       newOwner: params.newWalletAddress,
-      circleWalletId: params.circleWalletId,
-      namehash: params.ensNode
+      circleWalletId: params.oldWalletId, // Use oldWalletId as circleWalletId
+      namehash: params.ensNode // This should be the namehash
     };
+
+    console.log('[Recovery Executor] Storing recovery with key:', params.ensNode);
+    console.log('[Recovery Executor] Request details:', {
+      ensNode: request.ensNode,
+      ensName: request.ensName,
+      oldWalletId: request.oldWalletId,
+      circleWalletId: request.circleWalletId,
+      newWalletAddress: request.newWalletAddress,
+      threshold: request.threshold
+    });
 
     inMemoryRequestsStore.set(params.ensNode, request);
     return request;
@@ -1650,16 +2001,20 @@ class RecoveryExecutorService {
 
 }
 
-// Singleton instance
-let recoveryExecutorInstance: RecoveryExecutorService | null = null;
+// Singleton instance - use global to persist across hot reloads
+declare global {
+  var __recoveryExecutorInstance: RecoveryExecutorService | undefined;
+}
 
 /**
  * Get recovery executor instance (singleton)
  */
 export function getRecoveryExecutor(): RecoveryExecutorService {
-  if (!recoveryExecutorInstance) {
-    recoveryExecutorInstance = new RecoveryExecutorService();
+  if (!globalThis.__recoveryExecutorInstance) {
+    globalThis.__recoveryExecutorInstance = new RecoveryExecutorService();
   }
+  
+  const recoveryExecutorInstance = globalThis.__recoveryExecutorInstance;
   
   // Debug log current storage state
   console.log('[Recovery] Getting executor instance, current storage size:', inMemoryRequestsStore.size);

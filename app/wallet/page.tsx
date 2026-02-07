@@ -483,6 +483,7 @@ export default function WalletPage() {
         onClose={() => setShowGuardianSetup(false)}
         currentWalletAddress={activeNetwork?.address || selectedWallet?.networks[0]?.address}
         currentENSName={selectedWallet?.ensName}
+        circleWalletId={selectedWallet?.id}
       />
     </div>
   );

@@ -118,7 +118,7 @@ export async function transferUSDCToArc(params: CCTPTransferParams): Promise<{
         ETHEREUM_SEPOLIA_USDC,            // burnToken
         destinationCallerBytes32,          // destinationCaller
         maxFee,                           // maxFee
-        '1000'                            // minFinalityThreshold (Fast Transfer)
+        '65'                              // minFinalityThreshold: 65 blocks (~13 min on Sepolia)
       ],
       fee: {
         type: 'level',
@@ -135,11 +135,26 @@ export async function transferUSDCToArc(params: CCTPTransferParams): Promise<{
     
     console.log(`   ✅ Burn confirmed!`);
     console.log(`   TX Hash: ${burnTxHash}`);
+    console.log(`   TX Hash Length: ${burnTxHash?.length || 0} characters`);
+    console.log(`   TX Hash Format: ${burnTxHash?.startsWith('0x') ? 'Valid (0x prefix)' : 'Invalid (missing 0x)'}`);
+    console.log('');
+    console.log('   ℹ️  Confirmation Progress:');
+    console.log(`      Sepolia finality: 65 blocks required (~13 minutes)`);
+    console.log(`      Block time: ~12 seconds`);
+    console.log(`      Circle will attest after confirmations complete`);
+    console.log('');
+
+    // CRITICAL: Wait additional 10 seconds for transaction to be fully indexed
+    console.log('⏳ Waiting 10 seconds for transaction indexing...');
+    await new Promise(resolve => setTimeout(resolve, 10000));
+    console.log('   Done waiting');
     console.log('');
 
     // Step 3: Retrieve attestation from Circle's Iris API
     console.log('✉️  Step 3: Retrieving attestation from Circle...');
-    console.log('   This may take 10-20 seconds...');
+    console.log(`   API URL: ${IRIS_API_URL}/v2/messages/${ETHEREUM_SEPOLIA_DOMAIN}?transactionHash=${burnTxHash}`);
+    console.log('   This will wait up to 20 minutes for 65 block confirmations...');
+    console.log('');
 
     const attestation = await retrieveAttestation(burnTxHash);
     
@@ -156,13 +171,12 @@ export async function transferUSDCToArc(params: CCTPTransferParams): Promise<{
       const mintResponse = await circleClient.createContractExecutionTransaction({
         walletId: arcWalletId, // Use Arc wallet ID from wallet set
         idempotencyKey: randomUUID(),
-        blockchain: 'ARC-TESTNET',
         contractAddress: ARC_TESTNET_MESSAGE_TRANSMITTER,
         abiFunctionSignature: 'receiveMessage(bytes,bytes)',
         abiParameters: [
           attestation.message,
           attestation.attestation
-        ],
+        ] as any,
         fee: {
           type: 'level',
           config: { feeLevel: 'MEDIUM' }
@@ -214,7 +228,14 @@ async function retrieveAttestation(
 ): Promise<AttestationMessage> {
   const url = `${IRIS_API_URL}/v2/messages/${ETHEREUM_SEPOLIA_DOMAIN}?transactionHash=${transactionHash}`;
   
-  const maxAttempts = 60; // 5 minutes
+  console.log(`   🔍 Attestation Request Details:`);
+  console.log(`      URL: ${url}`);
+  console.log(`      Domain: ${ETHEREUM_SEPOLIA_DOMAIN} (Ethereum Sepolia)`);
+  console.log(`      TX Hash: ${transactionHash}`);
+  console.log(`      ⏰ Max wait time: 20 minutes (with 65 block confirmations)`);
+  console.log('');
+  
+  const maxAttempts = 240; // 20 minutes (65 blocks * 12 sec = ~13 min + buffer)
   let attempts = 0;
 
   while (attempts < maxAttempts) {
@@ -226,32 +247,73 @@ async function retrieveAttestation(
       if (!response.ok) {
         if (response.status === 404) {
           // Message not yet available, wait and retry
+          if (attempts % 6 === 0) { // Log every 30 seconds
+            console.log(`   ⏳ Still waiting for attestation... (${attempts * 5}s elapsed)`);
+          }
           await new Promise(resolve => setTimeout(resolve, 5000));
           continue;
         }
 
         const text = await response.text().catch(() => '');
         console.error(`   ⚠️  API Error: ${response.status} ${response.statusText}${text ? ` - ${text}` : ''}`);
+        
+        // Log full response for debugging
+        if (attempts === 1) {
+          console.error(`   Full error response:`, text);
+        }
+        
         await new Promise(resolve => setTimeout(resolve, 5000));
         continue;
       }
 
       const data = await response.json() as AttestationResponse;
 
+      // Log the response for debugging
+      if (attempts === 1 || data?.messages?.[0]?.status === 'complete') {
+        console.log(`   📥 API Response:`, JSON.stringify(data, null, 2));
+      }
+
       if (data?.messages?.[0]?.status === 'complete') {
+        console.log(`   ✅ Attestation is complete!`);
         return data.messages[0];
       }
 
-      console.log(`   Waiting for attestation... (attempt ${attempts}/${maxAttempts})`);
+      if (data?.messages?.[0]) {
+        const status = data.messages[0].status;
+        if (attempts % 6 === 0) { // Log every 30 seconds
+          const elapsed = attempts * 5;
+          const elapsedMin = Math.floor(elapsed / 60);
+          const elapsedSec = elapsed % 60;
+          
+          if (status === 'pending_confirmations') {
+            console.log(`   ⏳ Waiting for blockchain confirmations: ${elapsedMin}m ${elapsedSec}s elapsed`);
+            console.log(`      Status: "${status}" - burn transaction needs 65 blocks (~13 min)`);
+          } else {
+            console.log(`   ⏳ Message status: "${status}" (${elapsedMin}m ${elapsedSec}s elapsed)`);
+          }
+        }
+      } else {
+        if (attempts === 1) {
+          console.log(`   ⚠️  No messages array in response`);
+        }
+      }
+
       await new Promise(resolve => setTimeout(resolve, 5000));
 
     } catch (error: any) {
-      console.error(`   ⚠️  Error fetching attestation: ${error.message}`);
+      console.error(`   ⚠️  Error fetching attestation (attempt ${attempts}): ${error.message}`);
+      if (attempts === 1) {
+        console.error(`   Full error:`, error);
+      }
       await new Promise(resolve => setTimeout(resolve, 5000));
     }
   }
 
-  throw new Error('Attestation timeout - message not attested after 5 minutes');
+  throw new Error(
+    'Attestation timeout after 20 minutes. ' +
+    'This usually means the burn transaction needs more block confirmations. ' +
+    'Check transaction on Sepolia Etherscan and try again later.'
+  );
 }
 
 /**

@@ -25,9 +25,13 @@
     "wallet:quick-start": "node scripts/quick-start.js",
     "cctp:test": "npx tsx test-cctp-multichain.ts",
     "cctp:manual-test": "npx tsx test-cctp-manual.ts",
+    "cctp:bridge-test": "node scripts/test-cctp-bridge.js",
     "recovery:deploy": "hardhat run scripts/deploy-recovery-controller.js --network arcTestnet",
     "recovery:verify": "hardhat verify --network arcTestnet",
-    "recovery:test": "hardhat test test/recovery.test.ts"
+    "recovery:test": "hardhat test test/recovery.test.ts",
+    "test:wallet-set": "npx tsx test-recovery-wallet-set.ts",
+    "test:recovery": "npx tsx test-recovery-flow.ts",
+    "test:recovery-execute": "npx tsx test-recovery-execute.ts"
   },
   "dependencies": {
     "@circle-fin/adapter-viem-v2": "^1.4.0",

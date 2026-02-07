@@ -14,6 +14,7 @@ export default function RecoveryInitiatePage() {
   const router = useRouter();
   const [oldENSName, setOldENSName] = useState('');
   const [newWalletAddress, setNewWalletAddress] = useState('');
+  const [circleWalletId, setCircleWalletId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [recoveryData, setRecoveryData] = useState<{
@@ -33,7 +34,8 @@ export default function RecoveryInitiatePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           oldENSName,
-          newWalletAddress
+          newWalletAddress,
+          circleWalletId: circleWalletId || undefined // Include wallet ID if provided
         })
       });
       
@@ -205,6 +207,24 @@ export default function RecoveryInitiatePage() {
               />
               <p className="text-xs text-gray-500 mt-1">
                 ENS name linked to the wallet you want to recover
+              </p>
+            </div>
+            
+            {/* Circle Wallet ID */}
+            <div>
+              <label className="block text-sm font-medium mb-2">
+                Circle Wallet ID
+                <span className="text-gray-400 text-xs ml-2">(Optional - auto-filled from ENS)</span>
+              </label>
+              <input
+                type="text"
+                value={circleWalletId}
+                onChange={(e) => setCircleWalletId(e.target.value)}
+                placeholder="abc123... (optional if set during guardian setup)"
+                className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                Leave empty if you configured guardians - it will be auto-loaded from ENS records
               </p>
             </div>
             
