@@ -680,7 +680,7 @@ class RecoveryExecutorService {
       walletAddress,
       walletAddress, // destination is same wallet on Arc
       amount,
-      sourceChain.toUpperCase() // Convert to required format (e.g., 'ETH-SEPOLIA')
+      'ARC-TESTNET' // Destination chain is Arc, not source chain
     );
 
     // Get explorer URL based on source chain
