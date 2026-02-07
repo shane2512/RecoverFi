@@ -16,17 +16,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Handle Arc Network separately (not supported by Circle)
-    if (blockchain === 'ARC-TESTNET') {
-      return NextResponse.json(
-        { 
-          error: 'Arc Network transactions must be sent through Circle-supported networks. Please use ETH-SEPOLIA or MATIC-AMOY and bridge to Arc.',
-          suggestion: 'Use Sepolia or Polygon Amoy wallet to send, then bridge to Arc Network.'
-        },
-        { status: 400 }
-      );
-    }
-
     const apiKey = process.env.CIRCLE_API_KEY;
     const entitySecret = process.env.CIRCLE_ENTITY_SECRET;
 
@@ -46,9 +35,16 @@ export async function POST(request: NextRequest) {
     const usdcAddresses: Record<string, string> = {
       'ETH-SEPOLIA': '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
       'MATIC-AMOY': '0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582',
+      'ARC-TESTNET': '0x3600000000000000000000000000000000000000', // Native USDC on Arc
     };
 
     const finalTokenAddress = tokenAddress || usdcAddresses[blockchain];
+
+    console.log('📋 Transaction details:', {
+      blockchain,
+      tokenAddress: finalTokenAddress,
+      amount,
+    });
 
     // Create transaction using Circle SDK for supported networks
     const transactionResponse = await client.createTransaction({
@@ -85,9 +81,10 @@ export async function POST(request: NextRequest) {
       };
       const explorerBase = explorerBases[blockchain as string] || 'https://sepolia.etherscan.io';
       explorerUrl = `${explorerBase}/tx/${blockchainTxHash}`;
-      message = `Transaction confirmed on blockchain`;
+      message = `Transaction confirmed on ${blockchain}`;
       
       console.log('\u2705 Transaction confirmed successfully!');
+      console.log(`   Chain: ${blockchain}`);
       console.log(`   Circle Transaction ID: ${circleTransactionId}`);
       console.log(`   Blockchain TX Hash: ${blockchainTxHash}`);
       console.log(`   View on Explorer: ${explorerUrl}`);
