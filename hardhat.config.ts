@@ -41,7 +41,7 @@ const config: HardhatUserConfig = {
       gasPrice: "auto",
     },
     sepolia: {
-      url: process.env.SEPOLIA_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
+      url: process.env.SEPOLIA_RPC_URL || "https://sepolia.drpc.org",
       chainId: 11155111,
       accounts: process.env.PRIVATE_KEY && process.env.PRIVATE_KEY !== "your_private_key_here" 
         ? [process.env.PRIVATE_KEY] 

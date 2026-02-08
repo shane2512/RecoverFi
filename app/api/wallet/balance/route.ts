@@ -21,12 +21,12 @@ export async function GET(request: NextRequest) {
     const networkConfigs: Record<string, { rpcs: string[], chainId: number }> = {
       'ETH-SEPOLIA': {
         rpcs: [
-          'https://eth-sepolia.api.onfinality.io/public',
-          'https://ethereum-sepolia-rpc.publicnode.com',
-          'https://rpc.sentio.xyz/sepolia',
+          'https://sepolia.drpc.org',
           'https://ethereum-sepolia-public.nodies.app',
-          'https://ethereum-sepolia.rpc.subquery.network/public',
-          'https://sepolia.drpc.org'
+          'https://eth-sepolia.api.onfinality.io/public',
+          'https://gateway.tenderly.co/public/sepolia',
+          'https://sepolia.gateway.tenderly.co',
+          'https://api.zan.top/eth-sepolia'
         ],
         chainId: 11155111
       },

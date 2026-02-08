@@ -1,24 +1,25 @@
 /**
  * Guardian Dashboard
- * Shows recovery requests that need guardian approval
+ * Guardians view and approve recovery requests
  */
 
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Shield, CheckCircle2, AlertCircle, Clock, Users } from 'lucide-react';
+import { Shield, CheckCircle2, XCircle, AlertCircle, Users, Clock } from 'lucide-react';
 import Link from 'next/link';
 
 interface RecoveryRequest {
-  id: string;
+  recoveryId: string;
   oldENSName: string;
-  oldWalletAddress: string;
   newWalletAddress: string;
-  guardians: string[];
+  initiatedAt: string;
   threshold: number;
-  approvals: string[];
-  status: 'pending' | 'approved' | 'executing' | 'completed' | 'failed';
-  createdAt: number;
+  currentApprovals: number;
+  guardians: string[];
+  status: 'pending' | 'approved' | 'rejected' | 'executed';
+  hasApproved?: boolean;
+  urgency?: 'high' | 'normal';
 }
 
 export default function GuardianDashboardPage() {
@@ -26,61 +27,55 @@ export default function GuardianDashboardPage() {
   const [recoveries, setRecoveries] = useState<RecoveryRequest[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
-  const [approvingId, setApprovingId] = useState('');
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [loadedAddress, setLoadedAddress] = useState('');
   
-  // Auto-refresh every 5 seconds when enabled
+  // Auto-refresh for pending recoveries
   useEffect(() => {
-    if (autoRefresh && guardianAddress) {
+    if (loadedAddress && recoveries.some(r => r.status === 'pending')) {
       const interval = setInterval(() => {
         fetchRecoveries();
-      }, 5000);
+      }, 10000); // Refresh every 10s
       
       return () => clearInterval(interval);
     }
-  }, [autoRefresh, guardianAddress]);
+  }, [loadedAddress, recoveries]);
   
   const fetchRecoveries = async () => {
-    if (!guardianAddress) return;
+    if (!guardianAddress.trim()) {
+      setError('Please enter your guardian address');
+      return;
+    }
     
-    setIsLoading(true);
     setError('');
+    setIsLoading(true);
     
     try {
-      const response = await fetch(
-        `/api/recovery/status?guardianAddress=${encodeURIComponent(guardianAddress)}`
-      );
-      
+      const response = await fetch(`/api/recovery/guardian?address=${encodeURIComponent(guardianAddress)}`);
       const result = await response.json();
       
       if (!response.ok) {
-        throw new Error(result.error || 'Failed to fetch recoveries');
+        throw new Error(result.error || 'Failed to fetch recovery requests');
       }
       
       setRecoveries(result.recoveries || []);
-      
-      // Enable auto-refresh if there are pending recoveries
-      const hasPending = (result.recoveries || []).some((r: RecoveryRequest) => r.status === 'pending');
-      setAutoRefresh(hasPending);
-      
+      setLoadedAddress(guardianAddress);
     } catch (err: any) {
-      setError(err.message || 'Failed to load recovery requests');
+      setError(err.message || 'Failed to fetch recovery requests');
+      setRecoveries([]);
     } finally {
       setIsLoading(false);
     }
   };
   
   const handleApprove = async (recoveryId: string) => {
-    setApprovingId(recoveryId);
-    setError('');
-    
     try {
       const response = await fetch('/api/recovery/approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           recoveryId,
-          guardianAddress
+          guardianAddress: loadedAddress,
+          approved: true
         })
       });
       
@@ -90,246 +85,256 @@ export default function GuardianDashboardPage() {
         throw new Error(result.error || 'Failed to approve recovery');
       }
       
-      // Immediately refresh list to show updated status
+      // Refresh the list
       await fetchRecoveries();
       
-      // Show success message with current approval count
-      const recovery = recoveries.find(r => r.id === recoveryId);
-      const newApprovalCount = result.approvalsCount || (recovery ? recovery.approvals.length + 1 : 1);
-      const threshold = result.threshold || recovery?.threshold || 0;
-      
-      if (newApprovalCount >= threshold) {
-        alert(`✅ Recovery approved! Threshold met (${newApprovalCount}/${threshold}) - Recovery will execute automatically.`);
-      } else {
-        alert(`✅ Approval recorded! (${newApprovalCount}/${threshold})`);
-      }
-      
     } catch (err: any) {
-      setError(err.message || 'Failed to approve recovery');
-      alert(`❌ ${err.message || 'Failed to approve recovery'}`);
-    } finally {
-      setApprovingId('');
+      alert(err.message || 'Failed to approve recovery');
     }
   };
   
-  const hasApproved = (recovery: RecoveryRequest) => {
-    return recovery.approvals
-      .map(a => a.toLowerCase())
-      .includes(guardianAddress.toLowerCase());
-  };
-  
-  const getStatusBadge = (status: string) => {
-    const styles = {
-      pending: 'bg-yellow-100 text-yellow-800',
-      approved: 'bg-blue-100 text-blue-800',
-      executing: 'bg-purple-100 text-purple-800',
-      completed: 'bg-green-100 text-green-800',
-      failed: 'bg-red-100 text-red-800'
-    };
-    
-    return (
-      <span className={`px-3 py-1 rounded-full text-xs font-medium ${styles[status as keyof typeof styles] || 'bg-gray-100 text-gray-800'}`}>
-        {status.charAt(0).toUpperCase() + status.slice(1)}
-      </span>
-    );
+  const handleReject = async (recoveryId: string) => {
+    try {
+      const response = await fetch('/api/recovery/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recoveryId,
+          guardianAddress: loadedAddress,
+          approved: false
+        })
+      });
+      
+      const result = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to reject recovery');
+      }
+      
+      // Refresh the list
+      await fetchRecoveries();
+      
+    } catch (err: any) {
+      alert(err.message || 'Failed to reject recovery');
+    }
   };
   
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-50 to-indigo-100 py-12 px-4">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-purple-600 rounded-full mb-4">
-            <Shield className="text-white" size={32} />
+    <div className="min-h-screen bg-black text-white flex flex-col">
+      {/* Fixed Background Gradients */}
+      <div className="fixed top-[-10%] left-[-10%] w-[40%] h-[40%] bg-zinc-900/50 blur-[120px] rounded-full pointer-events-none" />
+      <div className="fixed bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-zinc-900/50 blur-[120px] rounded-full pointer-events-none" />
+
+      <div className="flex-1 py-12 px-4 relative">
+        <div className="max-w-3xl mx-auto">
+          {/* Header */}
+          <div className="flex items-center gap-3 mb-8">
+            <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center">
+              <Shield className="text-black" size={24} />
+            </div>
+            <div>
+              <h1 className="text-2xl font-black leading-tight">NovaVault</h1>
+              <p className="text-[10px] tracking-widest text-gray-500 font-bold uppercase">Guardian Dashboard</p>
+            </div>
           </div>
-          <h1 className="text-4xl font-bold mb-2">Guardian Dashboard</h1>
-          <p className="text-gray-600">
-            Approve wallet recovery requests
-          </p>
-        </div>
-        
-        {/* Guardian Address Input */}
-        <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
-          <label className="block text-sm font-medium mb-2">
-            Your Guardian Address
-          </label>
-          <div className="flex gap-3">
-            <input
-              type="text"
-              value={guardianAddress}
-              onChange={(e) => setGuardianAddress(e.target.value)}
-              placeholder="0x..."
-              className="flex-1 px-4 py-3 border rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent font-mono"
-            />
-            <button
-              onClick={fetchRecoveries}
-              disabled={isLoading || !guardianAddress}
-              className="px-6 py-3 bg-purple-600 text-white font-medium rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50"
-            >
-              {isLoading ? 'Loading...' : 'Load Requests'}
-            </button>
+          
+          {/* Guardian Address Input */}
+          <div className="bg-[#EDF1F5] text-black rounded-[40px] p-8 mb-6 shadow-2xl">
+            <div className="mb-6">
+              <h2 className="text-3xl font-black tracking-tight mb-2">Recovery Requests</h2>
+              <p className="text-gray-600 text-sm font-medium">View and approve wallet recovery requests</p>
+            </div>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">
+                  Your Guardian Address
+                </label>
+                <input
+                  type="text"
+                  value={guardianAddress}
+                  onChange={(e) => setGuardianAddress(e.target.value)}
+                  placeholder="0x..."
+                  className="w-full px-5 py-4 bg-white border border-gray-200 rounded-2xl focus:ring-2 focus:ring-black focus:border-transparent font-mono text-sm"
+                />
+                <p className="text-xs text-gray-500 mt-2 font-medium">
+                  Enter your wallet address to load pending recovery requests
+                </p>
+              </div>
+              
+              {error && (
+                <div className="bg-red-50 border border-red-200 rounded-3xl p-5">
+                  <div className="flex gap-3">
+                    <AlertCircle className="text-red-600 flex-shrink-0" size={20} />
+                    <div className="text-sm text-red-800 font-medium">{error}</div>
+                  </div>
+                </div>
+              )}
+              
+              <button
+                onClick={fetchRecoveries}
+                disabled={isLoading}
+                className="w-full bg-black text-white rounded-2xl py-5 font-black text-sm uppercase tracking-wider hover:bg-zinc-900 transition-all disabled:opacity-50 active:scale-[0.98]"
+              >
+                {isLoading ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                    Loading Requests...
+                  </span>
+                ) : (
+                  'Load Recovery Requests'
+                )}
+              </button>
+            </div>
           </div>
-          {autoRefresh && (
-            <div className="mt-2 flex items-center gap-2 text-sm text-green-600">
-              <div className="w-2 h-2 bg-green-600 rounded-full animate-pulse"></div>
-              Auto-refreshing every 5 seconds
+          
+          {/* Recovery Requests List */}
+          {loadedAddress && (
+            <div className="space-y-4">
+              {recoveries.length === 0 ? (
+                <div className="bg-[#111] border border-white/5 rounded-[32px] p-12 text-center">
+                  <div className="inline-flex items-center justify-center w-20 h-20 bg-zinc-900 rounded-[28px] mb-4">
+                    <Shield className="text-gray-500" size={32} />
+                  </div>
+                  <h3 className="text-xl font-black mb-2">No Pending Requests</h3>
+                  <p className="text-gray-500 text-sm font-medium">
+                    Enter your guardian address above to load pending requests
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2 mb-4">
+                    <Users size={20} />
+                    <h3 className="font-black text-sm uppercase tracking-wider">
+                      Recovery Requests ({recoveries.length})
+                    </h3>
+                  </div>
+                  
+                  {recoveries.map((recovery) => (
+                    <div
+                      key={recovery.recoveryId}
+                      className="bg-[#111] border border-white/5 rounded-[32px] p-6 hover:border-white/10 transition-all"
+                    >
+                      <div className="flex items-start justify-between mb-4">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <h4 className="font-black text-lg">{recovery.oldENSName}</h4>
+                            {recovery.urgency === 'high' && (
+                              <span className="px-3 py-1 bg-[#FF9500] text-black text-[10px] font-black uppercase tracking-wider rounded-full">
+                                High Priority
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-1">
+                            Recovery ID
+                          </div>
+                          <div className="font-mono text-xs text-gray-400 mb-3">
+                            {recovery.recoveryId}
+                          </div>
+                        </div>
+                        
+                        {recovery.status === 'approved' && (
+                          <div className="flex items-center gap-2 px-4 py-2 bg-green-500/10 border border-green-500/20 rounded-2xl">
+                            <CheckCircle2 size={16} className="text-green-500" />
+                            <span className="text-xs font-black uppercase text-green-500">Approved</span>
+                          </div>
+                        )}
+                        
+                        {recovery.status === 'rejected' && (
+                          <div className="flex items-center gap-2 px-4 py-2 bg-red-500/10 border border-red-500/20 rounded-2xl">
+                            <XCircle size={16} className="text-red-500" />
+                            <span className="text-xs font-black uppercase text-red-500">Rejected</span>
+                          </div>
+                        )}
+                        
+                        {recovery.status === 'executed' && (
+                          <div className="flex items-center gap-2 px-4 py-2 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
+                            <CheckCircle2 size={16} className="text-blue-500" />
+                            <span className="text-xs font-black uppercase text-blue-500">Executed</span>
+                          </div>
+                        )}
+                      </div>
+                      
+                      {/* Recovery Details */}
+                      <div className="bg-white/5 border border-white/5 rounded-2xl p-5 mb-4 space-y-3">
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-1">
+                            New Wallet Address
+                          </div>
+                          <div className="font-mono text-sm text-white break-all">
+                            {recovery.newWalletAddress}
+                          </div>
+                        </div>
+                        
+                        <div className="flex items-center justify-between pt-3 border-t border-white/5">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-1">
+                              Approval Progress
+                            </div>
+                            <div className="text-2xl font-black text-white">
+                              {recovery.currentApprovals} / {recovery.threshold}
+                            </div>
+                            <div className="text-xs text-gray-500 font-bold">
+                              of {recovery.guardians.length} guardians
+                            </div>
+                          </div>
+                          
+                          <div className="text-right">
+                            <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-1">
+                              Initiated
+                            </div>
+                            <div className="flex items-center gap-1 text-gray-400 text-xs font-bold">
+                              <Clock size={14} />
+                              {new Date(recovery.initiatedAt).toLocaleDateString()}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      
+                      {/* Action Buttons */}
+                      {recovery.status === 'pending' && !recovery.hasApproved && (
+                        <div className="flex gap-3">
+                          <button
+                            onClick={() => handleApprove(recovery.recoveryId)}
+                            className="flex-1 bg-white text-black rounded-2xl py-4 font-black text-sm uppercase tracking-wider hover:bg-gray-200 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                          >
+                            <CheckCircle2 size={18} />
+                            Approve Recovery
+                          </button>
+                          <button
+                            onClick={() => handleReject(recovery.recoveryId)}
+                            className="flex-1 bg-red-500/10 text-red-500 border border-red-500/20 rounded-2xl py-4 font-black text-sm uppercase tracking-wider hover:bg-red-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                          >
+                            <XCircle size={18} />
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                      
+                      {recovery.hasApproved && recovery.status === 'pending' && (
+                        <div className="bg-blue-500/10 border border-blue-500/20 rounded-2xl p-4 text-center">
+                          <p className="text-sm text-blue-400 font-bold">
+                            ✓ You have already approved this recovery
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
           )}
-        </div>
-        
-        {/* Error */}
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6 flex items-start gap-3">
-            <AlertCircle className="text-red-600 flex-shrink-0" size={20} />
-            <div className="text-sm text-red-700">{error}</div>
+          
+          {/* Footer Links */}
+          <div className="mt-8 flex items-center justify-center gap-6 text-xs font-bold uppercase tracking-widest">
+            <Link href="/recovery/initiate" className="text-gray-500 hover:text-white transition-colors">
+              Initiate Recovery
+            </Link>
+            <span className="text-gray-700">•</span>
+            <Link href="/" className="text-gray-500 hover:text-white transition-colors">
+              Back to Dashboard
+            </Link>
           </div>
-        )}
-        
-        {/* Recovery Requests */}
-        {recoveries.length > 0 ? (
-          <div className="space-y-4">
-            {recoveries.map((recovery) => (
-              <div
-                key={recovery.id}
-                className="bg-white rounded-xl shadow p-6"
-              >
-                {/* Header */}
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <h3 className="text-lg font-bold mb-1">{recovery.oldENSName}</h3>
-                    <p className="text-sm text-gray-500">
-                      Recovery ID: {recovery.id}
-                    </p>
-                  </div>
-                  {getStatusBadge(recovery.status)}
-                </div>
-                
-                {/* Details */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                  <div>
-                    <div className="text-xs text-gray-500 mb-1">Old Wallet</div>
-                    <div className="font-mono text-sm break-all">{recovery.oldWalletAddress}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-gray-500 mb-1">New Wallet</div>
-                    <div className="font-mono text-sm break-all">{recovery.newWalletAddress}</div>
-                  </div>
-                </div>
-                
-                {/* Progress */}
-                <div className="bg-gray-50 rounded-lg p-4 mb-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <Users size={16} className="text-gray-600" />
-                      <span className="text-sm font-medium">Approvals</span>
-                    </div>
-                    <span className="text-sm font-bold text-purple-600">
-                      {recovery.approvals.length} / {recovery.threshold}
-                    </span>
-                  </div>
-                  
-                  {/* Progress Bar */}
-                  <div className="relative w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-                    <div
-                      className="absolute top-0 left-0 h-full bg-purple-600 rounded-full transition-all"
-                      style={{ width: `${(recovery.approvals.length / recovery.threshold) * 100}%` }}
-                    />
-                  </div>
-                  
-                  {/* Guardians List */}
-                  <div className="mt-3 space-y-1">
-                    {recovery.guardians.map((guardian, index) => {
-                      const approved = recovery.approvals
-                        .map(a => a.toLowerCase())
-                        .includes(guardian.toLowerCase());
-                      
-                      return (
-                        <div key={index} className="flex items-center gap-2 text-xs">
-                          {approved ? (
-                            <CheckCircle2 size={14} className="text-green-600" />
-                          ) : (
-                            <Clock size={14} className="text-gray-400" />
-                          )}
-                          <span className={approved ? 'text-green-600 font-medium' : 'text-gray-500'}>
-                            Guardian {index + 1}: {guardian.substring(0, 10)}...
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-                
-                {/* Created */}
-                <div className="text-xs text-gray-500 mb-4">
-                  Created: {new Date(recovery.createdAt).toLocaleString()}
-                </div>
-                
-                {/* Actions */}
-                {recovery.status === 'pending' && (
-                  <div>
-                    {hasApproved(recovery) ? (
-                      <div className="flex items-center gap-2 text-green-600 font-medium text-sm">
-                        <CheckCircle2 size={16} />
-                        You have approved this recovery
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => handleApprove(recovery.id)}
-                        disabled={approvingId === recovery.id}
-                        className="w-full py-3 bg-purple-600 text-white font-medium rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-                      >
-                        {approvingId === recovery.id ? (
-                          <>
-                            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                            Approving...
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 size={20} />
-                            Approve Recovery
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
-                
-                {recovery.status === 'approved' && (
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 flex items-center gap-2 text-sm text-blue-800">
-                    <AlertCircle size={16} />
-                    Threshold met! Recovery will execute automatically.
-                  </div>
-                )}
-                
-                {recovery.status === 'completed' && (
-                  <div className="bg-green-50 border border-green-200 rounded-lg p-3 flex items-center gap-2 text-sm text-green-800">
-                    <CheckCircle2 size={16} />
-                    Recovery completed successfully!
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : guardianAddress && !isLoading ? (
-          <div className="bg-white rounded-xl shadow p-12 text-center">
-            <Shield className="mx-auto text-gray-300 mb-4" size={48} />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">
-              No Recovery Requests
-            </h3>
-            <p className="text-gray-500">
-              You don't have any pending recovery requests for this address.
-            </p>
-          </div>
-        ) : null}
-        
-        {/* Back Link */}
-        <div className="mt-6 text-center">
-          <Link
-            href="/dashboard"
-            className="text-gray-600 hover:text-gray-800"
-          >
-            ← Back to Dashboard
-          </Link>
         </div>
       </div>
     </div>

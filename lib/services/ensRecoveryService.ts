@@ -11,12 +11,12 @@ const PUBLIC_RESOLVER = '0x4B1488B7a6B320d2D721406204aBc3eeAa9AD329'; // Sepolia
 
 // Sepolia RPC endpoints for fallback
 const SEPOLIA_RPC_URLS = [
-  'https://eth-sepolia.api.onfinality.io/public',
-  'https://ethereum-sepolia-rpc.publicnode.com',
-  'https://rpc.sentio.xyz/sepolia',
+  'https://sepolia.drpc.org',
   'https://ethereum-sepolia-public.nodies.app',
-  'https://ethereum-sepolia.rpc.subquery.network/public',
-  'https://sepolia.drpc.org'
+  'https://eth-sepolia.api.onfinality.io/public',
+  'https://gateway.tenderly.co/public/sepolia',
+  'https://sepolia.gateway.tenderly.co',
+  'https://api.zan.top/eth-sepolia'
 ];
 
 // Helper function to get a provider with fallback

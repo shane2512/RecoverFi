@@ -6,12 +6,12 @@ const SWAP_CONTRACT = '0xf398e521dda27C1Ff8102A00D856b127037eA130';
 
 // Multiple RPC endpoints for fallback
 const RPC_URLS = [
-  'https://eth-sepolia.api.onfinality.io/public',
-  'https://ethereum-sepolia-rpc.publicnode.com',
-  'https://rpc.sentio.xyz/sepolia',
+  'https://sepolia.drpc.org',
   'https://ethereum-sepolia-public.nodies.app',
-  'https://ethereum-sepolia.rpc.subquery.network/public',
-  'https://sepolia.drpc.org'
+  'https://eth-sepolia.api.onfinality.io/public',
+  'https://gateway.tenderly.co/public/sepolia',
+  'https://sepolia.gateway.tenderly.co',
+  'https://api.zan.top/eth-sepolia'
 ];
 
 export async function POST(request: NextRequest) {
