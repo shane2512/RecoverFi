@@ -111,6 +111,7 @@ if (!globalThis.__recoveryRequestsStore) {
 export interface RecoveryExecution {
   id: string;
   ensNode: string;
+  ensName?: string; // Human-readable ENS name (e.g., "sjjs.eth")
   oldWalletId: string;
   newWalletAddress: string;
   state: RecoveryState;
@@ -260,11 +261,12 @@ class RecoveryExecutorService {
    */
   async executeRecovery(params: {
     ensNode: string;
+    ensName?: string; // Optional human-readable ENS name
     oldWalletId: string; 
     newWalletAddress: string;
     eventHash: string;
   }): Promise<RecoveryExecution> {
-    const { ensNode, oldWalletId, newWalletAddress, eventHash } = params;
+    const { ensNode, ensName, oldWalletId, newWalletAddress, eventHash } = params;
     
     console.log(`🔄 Starting recovery execution for ENS node: ${ensNode}`);
 
@@ -279,6 +281,7 @@ class RecoveryExecutorService {
     const execution: RecoveryExecution = {
       id: `recovery_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       ensNode,
+      ensName: ensName || ensNode, // Store ENS name for later use
       oldWalletId,
       newWalletAddress,
       state: RecoveryState.INITIATED,
@@ -604,29 +607,53 @@ class RecoveryExecutorService {
       }
 
       // Production mode: Update ENS address record using resolver
-      const ensService = getENSService();
+      // Get recovery executor private key for signing ENS transactions
+      const recoveryPrivateKey = process.env.RECOVERY_EXECUTOR_PRIVATE_KEY;
       
-      // Get the ENS name from the namehash (you'd need to store this in execution)
-      // For now, we'll use the text record update method
-      // Update the 'wallet' text record to point to the new address
-      console.log(`[ENS] Updating address record for recovered wallet`);
-      
-      const txHash = await ensService.setWalletRecord(
-        execution.ensNode, // This should be the ENS name, not namehash
-        execution.newWalletAddress
-      );
+      if (!recoveryPrivateKey) {
+        console.warn('⚠️ No RECOVERY_EXECUTOR_PRIVATE_KEY found - skipping ENS update');
+        execution.phases.updateENS.status = 'success';
+        execution.phases.updateENS.completedAt = new Date();
+        execution.phases.updateENS.data = {
+          skipped: true,
+          reason: 'No recovery executor key configured'
+        };
+        execution.state = RecoveryState.ENS_UPDATED;
+        return;
+      }
 
-      console.log(`✅ ENS update transaction submitted: ${txHash}`);
+      // Create signer with recovery executor key
+      const provider = new ethers.JsonRpcProvider(
+        process.env.SEPOLIA_RPC_URL || 'https://sepolia.drpc.org'
+      );
+      const signer = new ethers.Wallet(recoveryPrivateKey, provider);
+      
+      console.log(`[ENS] Using recovery executor: ${await signer.getAddress()}`);
+      console.log(`[ENS] Updating resolver address record for recovered wallet`);
+      
+      // Create ENS service with signer for write operations
+      const { ENSService } = await import('./ensService');
+      const ensService = new ENSService(signer);
+      
+      // Get ENS name and update the resolver address
+      const ensNameToUse = execution.ensName || execution.ensNode;
+      console.log(`[ENS] Updating ENS name: ${ensNameToUse}`);
+      
+      // Update the resolver's address record (setAddr)
+      const tx = await ensService.setResolverAddress(ensNameToUse, execution.newWalletAddress);
+      await tx.wait();
+      
+      console.log(`✅ ENS resolver update transaction: ${tx.hash}`);
 
       execution.phases.updateENS.status = 'success';
       execution.phases.updateENS.completedAt = new Date();
       execution.phases.updateENS.data = {
-        updateTxHash: txHash,
+        updateTxHash: tx.hash,
         newWalletAddress: execution.newWalletAddress
       };
       execution.state = RecoveryState.ENS_UPDATED;
       
-      console.log(`✅ ENS address record updated to: ${execution.newWalletAddress}`);
+      console.log(`✅ ENS resolver address updated to: ${execution.newWalletAddress}`);
       
     } catch (error) {
       execution.phases.updateENS.status = 'failed';
@@ -1368,6 +1395,7 @@ class RecoveryExecutorService {
       // Trigger the ACTUAL 5-phase recovery execution
       this.executeRecovery({
         ensNode: recovery.ensName || namehash,
+        ensName: recovery.ensName, // Pass the ENS name explicitly
         oldWalletId: walletId,
         newWalletAddress: newAddress,
         eventHash: `recovery_approval_${Date.now()}`
@@ -1980,6 +2008,13 @@ class RecoveryExecutorService {
    */
   async getRecoveriesForGuardian(guardianAddress: string): Promise<RecoveryRequest[]> {
     // Return all recoveries for now (would filter by guardian in production)
+    return Array.from(inMemoryRequestsStore.values());
+  }
+
+  /**
+   * Get all recovery requests
+   */
+  async getAllRecoveries(): Promise<RecoveryRequest[]> {
     return Array.from(inMemoryRequestsStore.values());
   }
 

@@ -297,6 +297,50 @@ export class ENSService {
   }
 
   /**
+   * Set resolver address (ETH address record) for ENS name
+   * This updates the primary address that the ENS name resolves to
+   */
+  async setResolverAddress(
+    name: string,
+    address: string
+  ): Promise<ethers.ContractTransactionResponse> {
+    if (!this.signer) {
+      throw new Error("Signer required for setting resolver address");
+    }
+
+    const resolver = await this.getResolverContract(name);
+    if (!resolver) {
+      throw new Error("No resolver found for name");
+    }
+
+    const node = this.namehash(name);
+    const resolverWithSigner = resolver.connect(this.signer) as ethers.Contract;
+
+    // Call setAddr to update the ETH address record
+    const tx = await resolverWithSigner.setAddr(node, address);
+    return tx;
+  }
+
+  /**
+   * Get resolver address (ETH address record) for ENS name
+   */
+  async getResolverAddress(name: string): Promise<string | null> {
+    const resolver = await this.getResolverContract(name);
+    if (!resolver) {
+      return null;
+    }
+
+    const node = this.namehash(name);
+    try {
+      const address = await resolver.addr(node);
+      return address === ethers.ZeroAddress ? null : address;
+    } catch (error) {
+      console.error("[ENS] Error getting resolver address:", error);
+      return null;
+    }
+  }
+
+  /**
    * Set ZK secret hash record
    */
   async setSecretHashRecord(
@@ -784,7 +828,7 @@ export function createSepoliaENSService(
  * Get Sepolia provider
  */
 export function getSepoliaProvider(): ethers.JsonRpcProvider {
-  const rpcUrl = process.env.NEXT_PUBLIC_SEPOLIA_RPC || "https://ethereum-sepolia-rpc.publicnode.com";
+  const rpcUrl = process.env.NEXT_PUBLIC_SEPOLIA_RPC || "https://sepolia.drpc.org";
   return new ethers.JsonRpcProvider(rpcUrl);
 }
 
