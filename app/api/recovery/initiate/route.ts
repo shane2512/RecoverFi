@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     if (!currentOwner) {
       try {
         const provider = new ethers.JsonRpcProvider(
-          process.env.SEPOLIA_RPC_URL || 'https://eth-sepolia.api.onfinality.io/public'
+          process.env.SEPOLIA_RPC_URL || 'https://sepolia.drpc.org'
         );
         const resolvedAddress = await provider.resolveName(ensName);
         if (resolvedAddress) {
@@ -233,7 +233,7 @@ export async function GET(req: NextRequest) {
     
     // Resolve wallet address
     const provider = new ethers.JsonRpcProvider(
-      process.env.SEPOLIA_RPC_URL || 'https://eth-sepolia.api.onfinality.io/public'
+      process.env.SEPOLIA_RPC_URL || 'https://sepolia.drpc.org'
     );
     const walletAddress = await provider.resolveName(ensName);
 
