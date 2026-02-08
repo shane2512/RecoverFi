@@ -7,8 +7,21 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Shield, AlertCircle, ArrowRight, Users, CheckCircle2 } from 'lucide-react';
+import { Shield, AlertCircle, ArrowRight, Users, CheckCircle2, HelpCircle, ChevronRight, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
+
+interface RecoveryStep {
+  id: number;
+  text: string;
+}
+
+const RECOVERY_STEPS: RecoveryStep[] = [
+  { id: 1, text: "System retrieves guardians from your ENS records" },
+  { id: 2, text: "Recovery request sent to all guardians" },
+  { id: 3, text: "Guardians approve or reject the request" },
+  { id: 4, text: "When threshold is met, recovery executes" },
+  { id: 5, text: "ENS and funds transfer to new wallet" }
+];
 
 export default function RecoveryInitiatePage() {
   const router = useRouter();
@@ -35,7 +48,7 @@ export default function RecoveryInitiatePage() {
         body: JSON.stringify({
           oldENSName,
           newWalletAddress,
-          circleWalletId: circleWalletId || undefined // Include wallet ID if provided
+          circleWalletId: circleWalletId || undefined
         })
       });
       
@@ -60,112 +73,132 @@ export default function RecoveryInitiatePage() {
   
   if (recoveryData) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 py-12 px-4">
-        <div className="max-w-2xl mx-auto">
-          {/* Success Card */}
-          <div className="bg-white rounded-2xl shadow-xl p-8">
-            <div className="text-center mb-8">
-              <div className="inline-flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
-                <CheckCircle2 className="text-green-600" size={32} />
+      <div className="min-h-screen bg-black text-white flex flex-col">
+        {/* Fixed Background Gradients */}
+        <div className="fixed top-[-10%] left-[-10%] w-[40%] h-[40%] bg-zinc-900/50 blur-[120px] rounded-full pointer-events-none" />
+        <div className="fixed bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-zinc-900/50 blur-[120px] rounded-full pointer-events-none" />
+
+        <div className="flex-1 py-12 px-4">
+          <div className="max-w-2xl mx-auto">
+            {/* Header */}
+            <div className="flex items-center gap-3 mb-8">
+              <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center">
+                <Shield className="text-black" size={24} />
               </div>
-              <h1 className="text-3xl font-bold mb-2">Recovery Initiated!</h1>
-              <p className="text-gray-600">
-                Waiting for guardian approvals
-              </p>
+              <div>
+                <h1 className="text-2xl font-black leading-tight">NovaVault</h1>
+                <p className="text-[10px] tracking-widest text-gray-500 font-bold uppercase">Wallet Recovery</p>
+              </div>
             </div>
-            
-            {/* Recovery Info */}
-            <div className="bg-gray-50 rounded-xl p-6 mb-6 space-y-4">
-              <div>
-                <div className="text-sm text-gray-500 mb-1">Recovery ID</div>
-                <div className="font-mono text-sm bg-white px-3 py-2 rounded border">
-                  {recoveryData.recoveryId}
+
+            {/* Success Card */}
+            <div className="bg-[#EDF1F5] text-black rounded-[40px] p-8 mb-6 shadow-2xl">
+              <div className="text-center mb-6">
+                <div className="inline-flex items-center justify-center w-20 h-20 bg-green-500 rounded-[28px] mb-4">
+                  <CheckCircle2 className="text-white" size={40} />
                 </div>
+                <h2 className="text-3xl font-black tracking-tight mb-2">Recovery Initiated!</h2>
+                <p className="text-gray-600 text-sm font-medium">
+                  Waiting for guardian approvals
+                </p>
               </div>
               
-              <div>
-                <div className="text-sm text-gray-500 mb-1">ENS Name</div>
-                <div className="font-medium">{oldENSName}</div>
-              </div>
-              
-              <div>
-                <div className="text-sm text-gray-500 mb-1">New Wallet</div>
-                <div className="font-mono text-sm break-all">{newWalletAddress}</div>
-              </div>
-              
-              <div className="flex items-center justify-between pt-4 border-t">
+              {/* Recovery Info */}
+              <div className="bg-white/50 border border-black/5 rounded-3xl p-6 mb-6 space-y-4">
                 <div>
-                  <div className="text-sm text-gray-500">Recovery Threshold</div>
-                  <div className="text-2xl font-bold text-blue-600">
-                    {recoveryData.threshold} of {recoveryData.guardians.length}
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">Recovery ID</div>
+                  <div className="font-mono text-sm bg-white px-4 py-3 rounded-2xl border border-gray-200">
+                    {recoveryData.recoveryId}
                   </div>
-                  <div className="text-xs text-gray-500">guardians required</div>
                 </div>
                 
-                <div className="text-right">
-                  <div className="text-sm text-gray-500">Status</div>
-                  <div className="inline-flex items-center gap-2 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
-                    <div className="w-2 h-2 bg-yellow-600 rounded-full animate-pulse"></div>
-                    Pending Approvals
-                  </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">ENS Name</div>
+                  <div className="font-bold text-lg">{oldENSName}</div>
                 </div>
-              </div>
-            </div>
-            
-            {/* Guardians List */}
-            <div className="mb-6">
-              <div className="flex items-center gap-2 mb-3">
-                <Users size={20} className="text-gray-600" />
-                <h3 className="font-semibold">Guardians</h3>
-              </div>
-              <div className="space-y-2">
-                {recoveryData.guardians.map((guardian, index) => (
-                  <div
-                    key={index}
-                    className="flex items-center justify-between bg-gray-50 px-4 py-3 rounded-lg"
-                  >
-                    <div>
-                      <div className="text-sm text-gray-500">Guardian {index + 1}</div>
-                      <div className="font-mono text-sm">{guardian}</div>
+                
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">New Wallet</div>
+                  <div className="font-mono text-sm break-all bg-white px-4 py-3 rounded-2xl border border-gray-200">{newWalletAddress}</div>
+                </div>
+                
+                <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-1">Recovery Threshold</div>
+                    <div className="text-3xl font-black text-black">
+                      {recoveryData.threshold} of {recoveryData.guardians.length}
                     </div>
-                    <div className="text-sm text-gray-400">Waiting...</div>
+                    <div className="text-xs text-gray-500 font-bold">guardians required</div>
                   </div>
-                ))}
-              </div>
-            </div>
-            
-            {/* Next Steps */}
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-              <div className="flex gap-3">
-                <AlertCircle className="text-blue-600 flex-shrink-0" size={20} />
-                <div className="text-sm text-gray-700">
-                  <p className="font-medium mb-2">Next Steps:</p>
-                  <ol className="list-decimal list-inside space-y-1">
-                    <li>Share Recovery ID with your guardians</li>
-                    <li>Guardians visit the Guardian Dashboard</li>
-                    <li>They approve the recovery request</li>
-                    <li>Once threshold is met, recovery executes automatically</li>
-                  </ol>
+                  
+                  <div className="text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">Status</div>
+                    <div className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-100 text-yellow-800 rounded-2xl text-xs font-black uppercase tracking-wider">
+                      <div className="w-2 h-2 bg-yellow-600 rounded-full animate-pulse"></div>
+                      Pending
+                    </div>
+                  </div>
                 </div>
               </div>
+              
+              {/* Guardians List */}
+              <div className="mb-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <Users size={20} className="text-gray-600" />
+                  <h3 className="font-black text-sm uppercase tracking-wider">Guardians</h3>
+                </div>
+                <div className="space-y-2">
+                  {recoveryData.guardians.map((guardian, index) => (
+                    <div
+                      key={index}
+                      className="flex items-center justify-between bg-white px-5 py-4 rounded-2xl border border-gray-200"
+                    >
+                      <div>
+                        <div className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Guardian {index + 1}</div>
+                        <div className="font-mono text-sm font-bold mt-1">{guardian.slice(0, 10)}...{guardian.slice(-8)}</div>
+                      </div>
+                      <div className="text-xs text-gray-400 font-bold">Waiting...</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              
+              {/* Next Steps */}
+              <div className="bg-blue-50 border border-blue-200 rounded-3xl p-5 mb-6">
+                <div className="flex gap-3">
+                  <AlertCircle className="text-blue-600 flex-shrink-0 mt-1" size={20} />
+                  <div className="text-sm text-gray-700">
+                    <p className="font-black mb-3 text-base">Next Steps:</p>
+                    <ol className="list-decimal list-inside space-y-2 font-medium">
+                      <li>Share Recovery ID with your guardians</li>
+                      <li>Guardians visit the Guardian Dashboard</li>
+                      <li>They approve the recovery request</li>
+                      <li>Once threshold is met, recovery executes automatically</li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <button
+                  onClick={() => router.push(`/recovery/status?id=${recoveryData.recoveryId}`)}
+                  className="w-full bg-gradient-to-r from-orange-400 to-pink-500 text-white rounded-2xl py-5 font-black text-sm uppercase tracking-wider hover:shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                >
+                  <Shield size={20} />
+                  Track Recovery Status
+                </button>
+
+                <Link href="/recovery/guardian-dashboard">
+                  <button className="w-full bg-black text-white rounded-2xl py-5 font-black text-sm uppercase tracking-wider hover:bg-zinc-900 transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                    Guardian Dashboard
+                    <ArrowRight size={20} />
+                  </button>
+                </Link>
+              </div>
             </div>
-            
-            {/* Actions */}
-            <div className="flex gap-3">
-              <button
-                onClick={() => router.push(`/recovery/status?id=${recoveryData.recoveryId}`)}
-                className="flex-1 px-6 py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
-              >
-                Track Recovery Status
-                <ArrowRight size={20} />
-              </button>
-            </div>
-            
-            <div className="text-center mt-4">
-              <Link
-                href="/dashboard"
-                className="text-sm text-gray-600 hover:text-gray-800"
-              >
+
+            <div className="text-center">
+              <Link href="/" className="text-gray-500 text-xs font-bold uppercase tracking-widest hover:text-white transition-colors">
                 ← Back to Dashboard
               </Link>
             </div>
@@ -176,136 +209,139 @@ export default function RecoveryInitiatePage() {
   }
   
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 py-12 px-4">
-      <div className="max-w-2xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-600 rounded-full mb-4">
-            <Shield className="text-white" size={32} />
+    <div className="min-h-screen bg-black text-white flex flex-col">
+      {/* Fixed Background Gradients */}
+      <div className="fixed top-[-10%] left-[-10%] w-[40%] h-[40%] bg-zinc-900/50 blur-[120px] rounded-full pointer-events-none" />
+      <div className="fixed bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-zinc-900/50 blur-[120px] rounded-full pointer-events-none" />
+
+      <div className="flex-1 py-12 px-4 relative">
+        <div className="max-w-2xl mx-auto">
+          {/* Header */}
+          <div className="flex items-center gap-3 mb-8">
+            <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center">
+              <Shield className="text-black" size={24} />
+            </div>
+            <div>
+              <h1 className="text-2xl font-black leading-tight">NovaVault</h1>
+              <p className="text-[10px] tracking-widest text-gray-500 font-bold uppercase">Wallet Recovery</p>
+            </div>
           </div>
-          <h1 className="text-4xl font-bold mb-2">Wallet Recovery</h1>
-          <p className="text-gray-600">
-            Recover your wallet using guardian approval
-          </p>
-        </div>
-        
-        {/* Form Card */}
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Old ENS Name */}
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                Your ENS Name
-              </label>
-              <input
-                type="text"
-                value={oldENSName}
-                onChange={(e) => setOldENSName(e.target.value)}
-                placeholder="yourdomain.eth"
-                className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                required
-              />
-              <p className="text-xs text-gray-500 mt-1">
-                ENS name linked to the wallet you want to recover
-              </p>
+          
+          {/* Main Form Card */}
+          <div className="bg-[#f0f4f8] text-black rounded-[40px] p-8 mb-6 shadow-2xl">
+            <div className="mb-8">
+              <h2 className="text-3xl font-black tracking-tight mb-2">Initiate Recovery</h2>
+              <p className="text-gray-600 text-sm font-medium">Start the recovery process for your wallet</p>
             </div>
-            
-            {/* Circle Wallet ID */}
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                Circle Wallet ID
-                <span className="text-gray-400 text-xs ml-2">(Optional - auto-filled from ENS)</span>
-              </label>
-              <input
-                type="text"
-                value={circleWalletId}
-                onChange={(e) => setCircleWalletId(e.target.value)}
-                placeholder="abc123... (optional if set during guardian setup)"
-                className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
-              />
-              <p className="text-xs text-gray-500 mt-1">
-                Leave empty if you configured guardians - it will be auto-loaded from ENS records
-              </p>
-            </div>
-            
-            {/* New Wallet Address */}
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                New Wallet Address
-              </label>
-              <input
-                type="text"
-                value={newWalletAddress}
-                onChange={(e) => setNewWalletAddress(e.target.value)}
-                placeholder="0x..."
-                className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
-                required
-              />
-              <p className="text-xs text-gray-500 mt-1">
-                The new wallet address that will receive ownership
-              </p>
-            </div>
-            
-            {/* Info */}
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <div className="flex gap-3">
-                <AlertCircle className="text-blue-600 flex-shrink-0" size={20} />
-                <div className="text-sm text-gray-700">
-                  <p className="font-medium mb-1">Recovery Process:</p>
-                  <ol className="list-decimal list-inside space-y-1 text-xs">
-                    <li>System retrieves guardians from your ENS records</li>
-                    <li>Recovery request sent to all guardians</li>
-                    <li>Guardians approve or reject the request</li>
-                    <li>When threshold is met, recovery executes</li>
-                    <li>ENS and funds transfer to new wallet</li>
-                  </ol>
+
+            <form onSubmit={handleSubmit} className="space-y-6">
+              {/* ENS Name Field */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">
+                  Old ENS Name
+                </label>
+                <input
+                  type="text"
+                  value={oldENSName}
+                  onChange={(e) => setOldENSName(e.target.value)}
+                  placeholder="yourname.eth"
+                  className="w-full px-5 py-4 bg-white border border-gray-200 rounded-2xl focus:ring-2 focus:ring-black focus:border-transparent font-medium"
+                  required
+                />
+                <p className="text-xs text-gray-500 mt-2 font-medium">
+                  The ENS name associated with your old wallet
+                </p>
+              </div>
+              
+              {/* New Wallet Field */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">
+                  New Wallet Address
+                </label>
+                <input
+                  type="text"
+                  value={newWalletAddress}
+                  onChange={(e) => setNewWalletAddress(e.target.value)}
+                  placeholder="0x..."
+                  className="w-full px-5 py-4 bg-white border border-gray-200 rounded-2xl focus:ring-2 focus:ring-black focus:border-transparent font-mono text-sm"
+                  required
+                />
+                <p className="text-xs text-gray-500 mt-2 font-medium">
+                  The new wallet address to recover to
+                </p>
+              </div>
+              
+              {/* Circle Wallet ID (optional) */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-2">
+                  Circle Wallet ID <span className="text-gray-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={circleWalletId}
+                  onChange={(e) => setCircleWalletId(e.target.value)}
+                  placeholder="wallet-id-xxx"
+                  className="w-full px-5 py-4 bg-white border border-gray-200 rounded-2xl focus:ring-2 focus:ring-black focus:border-transparent font-medium"
+                />
+                <p className="text-xs text-gray-500 mt-2 font-medium">
+                  If recovering to a Circle wallet, provide the wallet ID
+                </p>
+              </div>
+              
+              {error && (
+                <div className="bg-red-50 border border-red-200 rounded-3xl p-5">
+                  <div className="flex gap-3">
+                    <AlertCircle className="text-red-600 flex-shrink-0" size={20} />
+                    <div className="text-sm text-red-800 font-medium">{error}</div>
+                  </div>
                 </div>
-              </div>
-            </div>
-            
-            {/* Error */}
-            {error && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
-                <AlertCircle className="text-red-600 flex-shrink-0" size={20} />
-                <div className="text-sm text-red-700">{error}</div>
-              </div>
-            )}
-            
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-4 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {isLoading ? (
-                <>
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  Initiating Recovery...
-                </>
-              ) : (
-                <>
-                  Initiate Recovery
-                  <ArrowRight size={20} />
-                </>
               )}
-            </button>
-          </form>
-        </div>
-        
-        {/* Links */}
-        <div className="mt-6 text-center space-y-2">
-          <Link
-            href="/recovery/guardian-dashboard"
-            className="block text-blue-600 hover:text-blue-700 font-medium"
-          >
-            Are you a guardian? View Recovery Requests →
-          </Link>
-          <Link
-            href="/dashboard"
-            className="block text-gray-600 hover:text-gray-800"
-          >
-            ← Back to Dashboard
-          </Link>
+              
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full bg-black text-white rounded-2xl py-5 font-black text-sm uppercase tracking-wider hover:bg-zinc-900 transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98]"
+              >
+                {isLoading ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                    Initiating Recovery...
+                  </span>
+                ) : (
+                  'Initiate Recovery'
+                )}
+              </button>
+            </form>
+            
+            {/* Recovery Process Steps */}
+            <div className="mt-8 pt-8 border-t border-black/5">
+              <div className="flex gap-3 mb-4">
+                <ShieldCheck className="flex-shrink-0 text-black" size={24} />
+                <h3 className="font-black text-sm uppercase tracking-wider">How Recovery Works</h3>
+              </div>
+              <ol className="space-y-3">
+                {RECOVERY_STEPS.map((step) => (
+                  <li key={step.id} className="flex items-start gap-3">
+                    <div className="flex items-center justify-center w-7 h-7 bg-black text-white rounded-full text-sm font-black flex-shrink-0">
+                      {step.id}
+                    </div>
+                    <p className="text-sm text-gray-700 font-medium pt-1">{step.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+          
+          {/* Footer Links */}
+          <div className="flex items-center justify-center gap-6 text-xs font-bold uppercase tracking-widest">
+            <Link href="/recovery/guardian-dashboard" className="text-gray-500 hover:text-white transition-colors">
+              Guardian Dashboard
+            </Link>
+            <span className="text-gray-700">•</span>
+            <Link href="/" className="text-gray-500 hover:text-white transition-colors">
+              Back to Dashboard
+            </Link>
+          </div>
         </div>
       </div>
     </div>
