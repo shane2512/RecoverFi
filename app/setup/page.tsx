@@ -45,11 +45,11 @@ export default function SetupPage() {
       await arcUtils.connect(signer);
 
       // Import the contract ABI and bytecode
-      const SmartWalletArtifact = await import("../../artifacts/contracts/arc/SmartWallet.sol/SmartWallet.json");
+      const { SmartWalletABI, SmartWalletBytecode } = await import("@/lib/abis/SmartWallet");
       
       const factory = new ethers.ContractFactory(
-        SmartWalletArtifact.abi,
-        SmartWalletArtifact.bytecode,
+        SmartWalletABI,
+        SmartWalletBytecode,
         signer
       );
 

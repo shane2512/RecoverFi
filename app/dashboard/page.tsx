@@ -45,8 +45,8 @@ function DashboardContent() {
       await arcUtils.connect(signer);
 
       // Load contract ABI
-      const SmartWalletArtifact = await import("../../artifacts/contracts/arc/SmartWallet.sol/SmartWallet.json");
-      const contract = new ethers.Contract(wallet, SmartWalletArtifact.abi, signer);
+      const { SmartWalletABI } = await import("@/lib/abis/SmartWallet");
+      const contract = new ethers.Contract(wallet, SmartWalletABI, signer);
 
       const [balance, owner] = await Promise.all([
         contract.getBalance(),
@@ -107,8 +107,8 @@ function DashboardContent() {
       const provider = new ethers.BrowserProvider(window.ethereum!);
       const signer = await provider.getSigner();
 
-      const SmartWalletArtifact = await import("../../artifacts/contracts/arc/SmartWallet.sol/SmartWallet.json");
-      const contract = new ethers.Contract(walletAddress, SmartWalletArtifact.abi, signer);
+      const { SmartWalletABI } = await import("@/lib/abis/SmartWallet");
+      const contract = new ethers.Contract(walletAddress, SmartWalletABI, signer);
 
       const tx = await contract.sendUSDC(sendTo, ethers.parseUnits(sendAmount, 18));
 
@@ -139,8 +139,8 @@ function DashboardContent() {
       const provider = new ethers.BrowserProvider(window.ethereum!);
       const signer = await provider.getSigner();
 
-      const SmartWalletArtifact = await import("../../artifacts/contracts/arc/SmartWallet.sol/SmartWallet.json");
-      const contract = new ethers.Contract(walletAddress, SmartWalletArtifact.abi, signer);
+      const { SmartWalletABI } = await import("@/lib/abis/SmartWallet");
+      const contract = new ethers.Contract(walletAddress, SmartWalletABI, signer);
 
       const tx = await contract.withdrawUSDC(ethers.parseUnits(sendAmount, 18));
 
